@@ -1,0 +1,12 @@
+# LLM Agent 核心依赖
+openai>=1.40.0
+
+# 测试
+pytest>=8.0.0
+
+# 实验数据分析（Week 7 起使用）
+pandas>=2.2.0
+matplotlib>=3.8.0
+
+# 配置管理
+python-dotenv>=1.0.0
