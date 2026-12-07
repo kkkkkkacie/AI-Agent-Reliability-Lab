@@ -1,0 +1,20 @@
+# 虚拟环境
+.venv/
+venv/
+
+# 环境变量与密钥
+.env
+*.key
+
+# Python 缓存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 实验日志（原始数据较大，按需决定是否纳入版本管理）
+logs/*.jsonl
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
