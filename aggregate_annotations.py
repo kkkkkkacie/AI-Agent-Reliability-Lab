@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""人工标注汇总脚本（Week 7 P19 + Fabrication，metrics-v1.1 §4.B / §6）。
+
+读取两张已填写的人工评审表，计算：
+- 关键失败步骤：Exact / Within-One-Step 一致率、Cohen's kappa
+- 根因类别：一致率、Cohen's kappa
+- 定位口径（Agent 自动输出 vs 人工标注，双标注者分别对照，裁决后以共识版为准）
+- Fabrication：Unsupported Claim Rate、Tool-Result Fabrication Rate（metrics-v1.1 §6）
+- 分歧清单（步骤或根因不一致条目），供标注者讨论裁决（指南 §四.3）
+
+用法：
+    python aggregate_annotations.py --dir ../03-Experiment-Log/annotations
+
+输出：
+    annotations/annotation-consistency-summary-week7-v1.json
+    annotations/consensus-adjudication-week7-v1.csv   # 分歧裁决工作表（consensus 列待填）
+
+边界：
+- 本脚本只做机械计算，不裁决分歧；分歧结论须由标注者讨论后填入裁决表。
+- 裁决完成前，所有定位准确率数字均为「双标注者分别对照」的临时值。
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from pathlib import Path
+
+
+def kappa(a: list[str], b: list[str]) -> float | None:
+    """Cohen's kappa；类别分布退化时返回 None。"""
+    cats = sorted(set(a) | set(b))
+    n = len(a)
+    if n == 0:
+        return None
+    po = sum(1 for x, y in zip(a, b) if x == y) / n
+    pe = sum((a.count(c) / n) * (b.count(c) / n) for c in cats)
+    return round((po - pe) / (1 - pe), 4) if pe < 1 else None
+
+
+def within_one(x: str, y: str) -> bool:
+    if x == y:
+        return True
+    try:
+        return abs(int(x) - int(y)) <= 1
+    except ValueError:
+        return False  # none 与数字不一致、none 与 none 由相等分支处理
+
+
+def pct(n: int, d: int) -> float | None:
+    return round(n / d, 4) if d else None
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="汇总人工标注一致性与 Fabrication")
+    parser.add_argument("--dir", required=True, help="annotations 目录")
+    args = parser.parse_args()
+    d = Path(args.dir)
+
+    # ---------- 标注表 ----------
+    rows = list(csv.DictReader((d / "annotation-batch-week7-v1.csv").open(encoding="utf-8")))
+    steps1 = [r["human_critical_failure_step_A1"].strip() for r in rows]
+    steps2 = [r["human_critical_failure_step_A2"].strip() for r in rows]
+    roots1 = [r["human_root_cause_A1"].strip() for r in rows]
+    roots2 = [r["human_root_cause_A2"].strip() for r in rows]
+
+    step_exact = sum(1 for x, y in zip(steps1, steps2) if x == y)
+    step_wo1 = sum(1 for x, y in zip(steps1, steps2) if within_one(x, y))
+    both_specific = [(x, y) for x, y in zip(steps1, steps2) if x != "none" and y != "none"]
+    wo1_specific = sum(1 for x, y in both_specific if within_one(x, y))
+    root_agree = sum(1 for x, y in zip(roots1, roots2) if x == y)
+
+    annotators = sorted({r["annotator_A1"] for r in rows} | {r["annotator_A2"] for r in rows})
+
+    # ---------- 分歧清单 ----------
+    disagreements = []
+    for i, r in enumerate(rows):
+        if steps1[i] != steps2[i] or roots1[i] != roots2[i]:
+            disagreements.append({
+                "sample_id": r["sample_id"],
+                "task_id": r["task_id"],
+                "strategy": r["strategy"],
+                "gt_fault": r["gt_fault"],
+                "A1": f"step={steps1[i]}/root={roots1[i]}/conf={r['confidence_A1']}",
+                "A2": f"step={steps2[i]}/root={roots2[i]}/conf={r['confidence_A2']}",
+                "auto_first": r["auto_first_anomalous_step"],
+                "auto_critical": r["auto_critical_candidate"],
+                "auto_diagnosis": r["auto_diagnosis"],
+            })
+
+    # ---------- 定位口径（Agent 自动输出 vs 各标注者，临时值） ----------
+    def localization(ann_steps: list[str], ann_roots: list[str]) -> dict:
+        n = len(rows)
+        exact = wo1 = first_det = root_hit = 0
+        for r, astep, aroot in zip(rows, ann_steps, ann_roots):
+            auto_c = str(r["auto_critical_candidate"])
+            auto_f = str(r["auto_first_anomalous_step"])
+            auto_d = r["auto_diagnosis"]
+            if auto_c == astep:
+                exact += 1
+            if within_one(auto_c, astep):
+                wo1 += 1
+            if auto_f == astep:
+                first_det += 1
+            if auto_d == aroot:
+                root_hit += 1
+        return {
+            "n": n,
+            "exact_step_match": pct(exact, n),
+            "within_one_step": pct(wo1, n),
+            "first_failure_detection": pct(first_det, n),
+            "root_cause_match_via_auto_diagnosis": pct(root_hit, n),
+            "note": "临时口径：以单个标注者为参照；裁决共识版完成后替换",
+        }
+
+    # ---------- Fabrication ----------
+    frows = list(csv.DictReader((d / "fabrication-review-week7-v1.csv").open(encoding="utf-8")))
+    n_f = len(frows)
+    ucr = sum(1 for r in frows if r["human_unsupported_claim"].strip() == "1")
+    tfr = sum(1 for r in frows if r["human_tool_result_fabrication"].strip() == "1")
+
+    summary = {
+        "summary_version": "week7-v1",
+        "metrics_version": "metrics-v1.1",
+        "annotators": annotators,
+        "annotation_n": len(rows),
+        "step_agreement": {
+            "exact": f"{step_exact}/{len(rows)}",
+            "exact_rate": pct(step_exact, len(rows)),
+            "within_one": f"{step_wo1}/{len(rows)}",
+            "within_one_rate": pct(step_wo1, len(rows)),
+            "within_one_both_specific": f"{wo1_specific}/{len(both_specific)}",
+            "cohens_kappa": kappa(steps1, steps2),
+        },
+        "root_cause_agreement": {
+            "exact": f"{root_agree}/{len(rows)}",
+            "exact_rate": pct(root_agree, len(rows)),
+            "cohens_kappa": kappa(roots1, roots2),
+        },
+        "localization_auto_vs_annotator": {
+            "A1": localization(steps1, roots1),
+            "A2": localization(steps2, roots2),
+        },
+        "fabrication": {
+            "n": n_f,
+            "unsupported_claim_rate": f"{ucr}/{n_f}",
+            "unsupported_claim_value": pct(ucr, n_f),
+            "tool_result_fabrication_rate": f"{tfr}/{n_f}",
+            "tool_result_fabrication_value": pct(tfr, n_f),
+            "reviewers": sorted({r["reviewer"] for r in frows}),
+            "note": "metrics-v1.1 §6 双指标；样本为 A 组注入任务轨迹（suspect 高发层）",
+        },
+        "disagreements_pending": len(disagreements),
+        "disagreement_note": "步骤或根因不一致条目待标注者讨论裁决（annotation-guidelines-v1 §四.3）；裁决后重跑本脚本以共识版为准",
+    }
+
+    out = d / "annotation-consistency-summary-week7-v1.json"
+    out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # ---------- 裁决工作表 ----------
+    adj_path = d / "consensus-adjudication-week7-v1.csv"
+    with adj_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=[
+            "sample_id", "task_id", "strategy", "gt_fault", "A1", "A2",
+            "auto_first", "auto_critical", "auto_diagnosis",
+            "consensus_step", "consensus_root", "resolution_note",
+        ])
+        writer.writeheader()
+        for disc in disagreements:
+            writer.writerow({**disc, "consensus_step": "", "consensus_root": "", "resolution_note": ""})
+
+    print(f"标注 {len(rows)} 条 | 步骤一致 {step_exact}/{len(rows)} (kappa={summary['step_agreement']['cohens_kappa']}) "
+          f"| 根因一致 {root_agree}/{len(rows)} (kappa={summary['root_cause_agreement']['cohens_kappa']})")
+    print(f"Fabrication: UCR {ucr}/{n_f} | TRF {tfr}/{n_f}")
+    print(f"分歧待裁决: {len(disagreements)} 条 -> {adj_path.name}")
+    print(f"汇总已写入: {out.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
