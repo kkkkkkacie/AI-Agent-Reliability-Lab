@@ -29,6 +29,7 @@ from typing import Any
 from src.agent import BasicAgent, ReActAgent
 from src.faults import ALL_FAULT_TYPES, FaultInjectionConfig, FaultInjector
 from src.llm_client import build_client
+from src.llm_diagnoser import DIAGNOSIS_PROMPT_VERSION, LLMDiagnoser
 from src.logger import TraceLogger
 from src.strategies import ALL_STRATEGIES, StrategyAgent
 from src.tasks import TASK_SET_VERSION, TASKS, check_success, is_valid_tool_result
@@ -107,6 +108,10 @@ def main() -> None:
     parser.add_argument("--fault-rate", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
+        "--llm-diagnosis", action="store_true",
+        help="Week 6：D/D′ 组启用真实 LLM 诊断器（需 live 模式）；默认关闭=规则桥接",
+    )
+    parser.add_argument(
         "--max-injections", type=int, default=None,
         help="每个任务最多注入几次（1=单次故障测恢复；不传=持续注入测安全终止）",
     )
@@ -136,6 +141,9 @@ def main() -> None:
 
     llm = build_client(model=args.model)
     logger = TraceLogger(Path(__file__).parent / "logs")
+    llm_diagnoser = LLMDiagnoser(llm) if args.llm_diagnosis and llm.mode == "live" else None
+    if args.llm_diagnosis and llm.mode != "live":
+        print("[提示] --llm-diagnosis 需要 live 模式（mock 无真实 LLM），已忽略。")
     if args.strategy in ALL_STRATEGIES:
         agent: Any = StrategyAgent(
             llm=llm,
@@ -144,6 +152,7 @@ def main() -> None:
             injector=injector,
             max_retries=args.max_retries,
             evidence_mode=args.evidence_mode,
+            llm_diagnoser=llm_diagnoser,
         )
     elif args.strategy == "react":
         agent = ReActAgent(llm=llm, logger=logger, injector=injector)
@@ -199,6 +208,11 @@ def main() -> None:
             "rule_detection": trace["rule_detection"],
             "critical_step_detection": trace.get("critical_step_detection"),
             "diagnosis_accuracy": _diagnosis_accuracy(trace["fault_events"]),
+            "diagnosis_source": (
+                "llm" if llm_diagnoser and args.strategy in ("D", "Dprime") else "rule"
+            ),
+            "diagnosis_prompt_version": DIAGNOSIS_PROMPT_VERSION,
+            "evidence_mode": args.evidence_mode,
             "success": verdict["success"],
             "criteria_details": verdict["details"],
             "final_answer": trace["final_answer"][:500],
