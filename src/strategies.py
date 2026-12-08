@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from typing import Any
 
@@ -288,8 +289,15 @@ class StrategyAgent:
             source_a, _ = self._call_tool(
                 trace, "query_api", {"endpoint": "paper_status"}, task_id, call_index, None
             )
+            # Week 7 P21：LAB_F05_CONSISTENT=1 时第二来源改用与 API 内容逐字一致的
+            # 虚拟文件，验证 CONSISTENT 分支。这是显式实验开关，默认行为不变。
+            secondary_path = (
+                "notes/paper_status.txt"
+                if os.getenv("LAB_F05_CONSISTENT") == "1"
+                else "notes/react.txt"
+            )
             source_b, _ = self._call_tool(
-                trace, "read_file", {"path": "notes/react.txt"}, task_id, call_index, None
+                trace, "read_file", {"path": secondary_path}, task_id, call_index, None
             )
             verified, _ = self._call_tool(
                 trace, "cross_check_sources",
