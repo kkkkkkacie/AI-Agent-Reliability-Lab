@@ -43,7 +43,8 @@ class TraceLogger:
         trace["execution_time"] = round(trace["end_time"] - trace["start_time"], 4)
         trace["final_answer"] = final_answer
         trace["tool_calls"] = sum(
-            1 for step in trace["steps"] if step.get("type") == "tool_call"
+            1 for step in trace["steps"]
+            if step.get("type") in ("tool_call", "observation")
         )
         with self.log_file.open("a", encoding="utf-8") as f:
             f.write(json.dumps(trace, ensure_ascii=False) + "\n")
