@@ -116,12 +116,30 @@ def diagnose_step(
         if structured_signal.get("schema_ok") is False:
             fault_type = "F04"
             evidence.append("schema_check_failed")
+        # Week 6：F03a/F03b 细分只依据「外部可验证信号」，不接收 GT 标签。
+        # source_health（数据源健康检查）是主判据：
+        #   healthy  → 服务正常，空结果是真实的合法空（F03a）；
+        #   degraded → 服务异常，空结果不可信（F03b）。
+        # query_known 是补充证据：False 说明查询词在词表外，仍属合法空；
+        # True 说明词表内却空，需结合健康状态判断。二者都不等于 GT 标签。
+        query_known = structured_signal.get("query_known")
+        source_health = structured_signal.get("source_health")
+        if source_health == "healthy":
+            fault_type = "F03a"
+            evidence.append("source_health=healthy")
+            if query_known is False:
+                evidence.append("query_known=false(合法无匹配)")
+        elif source_health in ("degraded", "error"):
+            fault_type = "F03b"
+            evidence.append(f"source_health={source_health}")
+        # 兼容 Week 5 的 context_hint（历史测试用），但明确标记为弱信号，
+        # 只在没有更强信号时使用；真实评估以 Week 6 的可验证信号为准。
         hint = structured_signal.get("context_hint")
-        if hint in ("legitimate_empty_query", "abnormal_missing_data"):
-            # 结构化上下文提示可细为空结果子类——这是「外部可验证信号」，
-            # 与 GT 字段分开：GT 是注入真相，hint 是任务提供的可观测线索。
+        if fault_type not in ("F03a", "F03b") and hint in (
+            "legitimate_empty_query", "abnormal_missing_data"
+        ):
             fault_type = "F03a" if hint == "legitimate_empty_query" else "F03b"
-            evidence.append(f"context_hint={hint}")
+            evidence.append(f"context_hint={hint}(weak)")
 
     effective = fault_type or "unknown"
     return Diagnosis(
@@ -138,22 +156,51 @@ def diagnose_step(
 
 
 def _parse_llm_diagnosis(llm_text: str, step_index: int, evidence_mode: str) -> Diagnosis:
-    """解析 LLM 输出的可校验 JSON；非法/缺字段时降级为 unknown。"""
+    """解析 LLM 输出的可校验 JSON；非法/缺字段时降级为 unknown。
+
+    Week 6 健壮性：真实 LLM 常在 JSON 外包 ```json 代码块或追加解释文字，
+    直接 json.loads 会失败并把正确诊断误判为 None。这里先尝试严格解析，
+    失败时提取最外层 {...} 子串再解析。
+    """
+    import re  # 提到函数顶部，避免下方 import 使 re 成为局部变量导致 UnboundLocalError
+
     try:
         data = json.loads(llm_text)
     except (ValueError, TypeError):
         data = {}
-    ftype = str(data.get("fault_type", "")).upper().strip()
-    # 规范化：允许 F01_TIMEOUT / TIMEOUT / F01 等多种写法（取 F 编号或关键词）
-    import re
-
-    match = re.match(r"^(F0[1-6])", ftype)  # 优先取 F01–F06 编号
-    if match:
-        ftype = match.group(1)
+        if isinstance(llm_text, str):
+            start = llm_text.find("{")
+            end = llm_text.rfind("}")
+            if start != -1 and end > start:
+                try:
+                    data = json.loads(llm_text[start:end + 1])
+                except (ValueError, TypeError):
+                    data = {}
+            if not data:
+                # 最后手段：JSON 因 max_tokens 截断（无右括号）时，
+                # 用正则提取已输出的关键字段。fault_type 通常在前面，
+                # 这样可挽救被截断的诊断，同时 evidence 可能不完整——如实记录。
+                m = re.search(r'"fault_type"\s*:\s*"([^"]+)"', llm_text)
+                if m:
+                    data = {"fault_type": m.group(1), "_truncated": True}
+    raw_type = str(data.get("fault_type", "")).strip()
+    ftype = raw_type.upper()
+    # Week 6 修复：先精确匹配带小写后缀的 F03a/F03b（大小写不敏感），
+    # 再按 F01–F06 编号截断。旧逻辑先 upper 再截断会把 F03b 误变为 F03，
+    # 导致 v1.1 的合法空/异常缺失细分全部丢失。
+    sub = re.match(r"^(F03)([AB])$", ftype)
+    if sub:
+        ftype = f"F03{sub.group(2).lower()}"
+    elif ftype in DIAGNOSIS_TYPES:
+        pass  # 已精确匹配（如 F01/F06/unknown）
     else:
-        alias = {"TIMEOUT": "F01", "PARAM": "F02", "EMPTY": "F03", "FORMAT": "F04",
-                 "CONFLICT": "F05", "DRIFT": "F06"}
-        ftype = alias.get(ftype, ftype)
+        match = re.match(r"^(F0[1-6])", ftype)
+        if match:
+            ftype = match.group(1)
+        else:
+            alias = {"TIMEOUT": "F01", "PARAM": "F02", "EMPTY": "F03", "FORMAT": "F04",
+                     "CONFLICT": "F05", "DRIFT": "F06"}
+            ftype = alias.get(ftype, ftype)
     if ftype not in DIAGNOSIS_TYPES:
         ftype = "unknown"
     return Diagnosis(
