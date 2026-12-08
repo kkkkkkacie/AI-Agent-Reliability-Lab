@@ -2,6 +2,7 @@
 
 流程：任务 -> LLM 决策 -> 工具调用 -> 结果反馈 -> 输出答案。
 这是四组实验中最基础的 A 组（Baseline）雏形。
+Week 3 起接受可选 FaultInjector，把故障事件写入轨迹（不改变执行策略本身）。
 Week 4 将在此之上扩展 B/C/D 三组策略。
 """
 
@@ -10,9 +11,9 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from .faults import FaultInjector, execute_with_faults
 from .llm_client import BaseLLMClient, LLMResponse
 from .logger import TraceLogger
-from .tools import run_tool
 
 MAX_STEPS = 6  # 防止无限循环；Week 6 将用"安全终止"策略替代固定上限
 
@@ -20,13 +21,26 @@ MAX_STEPS = 6  # 防止无限循环；Week 6 将用"安全终止"策略替代固
 class BasicAgent:
     """最小可运行的 Agent：能调用工具、记录完整轨迹。"""
 
-    def __init__(self, llm: BaseLLMClient, logger: TraceLogger) -> None:
+    def __init__(
+        self,
+        llm: BaseLLMClient,
+        logger: TraceLogger,
+        injector: FaultInjector | None = None,
+    ) -> None:
         self.llm = llm
         self.logger = logger
+        self.injector = injector
 
-    def run(self, task: str) -> dict[str, Any]:
+    def run(
+        self,
+        task: str,
+        task_id: str = "manual",
+        preferred_fault: str | None = None,
+    ) -> dict[str, Any]:
         """执行一个任务，返回最终轨迹记录。"""
         trace = self.logger.new_trace(task, self.llm.mode)
+        call_counts: dict[str, int] = {}
+        tokens_before = getattr(self.llm, "total_tokens_used", None)
 
         # 初始用户消息
         messages: list[dict[str, Any]] = [{"role": "user", "content": task}]
@@ -76,7 +90,11 @@ class BasicAgent:
                 name = call["name"]
                 arguments = call["arguments"]
                 call_id = call.get("id") or f"call_{index}"
-                result = run_tool(name, arguments)
+                call_index = call_counts.get(name, 0)
+                call_counts[name] = call_index + 1
+                result, fault_event = execute_with_faults(
+                    name, arguments, self.injector, task_id, call_index, preferred_fault
+                )
                 self.logger.add_step(
                     trace,
                     {
@@ -84,6 +102,7 @@ class BasicAgent:
                         "tool": name,
                         "arguments": arguments,
                         "result": result,
+                        "fault": fault_event.to_dict() if fault_event else None,
                         "timestamp": time.time(),
                     },
                 )
@@ -97,6 +116,12 @@ class BasicAgent:
                     }
                 )
 
+        tokens_after = getattr(self.llm, "total_tokens_used", None)
+        trace["token_usage"] = (
+            tokens_after - tokens_before
+            if tokens_before is not None and tokens_after is not None
+            else None
+        )
         self.logger.finalize(trace, final_answer)
         return trace
 
@@ -124,17 +149,26 @@ class ReActAgent:
         llm: BaseLLMClient,
         logger: TraceLogger,
         max_steps: int = 8,
+        injector: FaultInjector | None = None,
     ) -> None:
         self.llm = llm
         self.logger = logger
         self.max_steps = max_steps
+        self.injector = injector
 
-    def run(self, task: str) -> dict[str, Any]:
+    def run(
+        self,
+        task: str,
+        task_id: str = "manual",
+        preferred_fault: str | None = None,
+    ) -> dict[str, Any]:
         """执行任务，返回包含 ReAct 轨迹的记录。"""
         import json
 
         trace = self.logger.new_trace(task, self.llm.mode)
         trace["agent_strategy"] = "react"
+        call_counts: dict[str, int] = {}
+        tokens_before = getattr(self.llm, "total_tokens_used", None)
 
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": REACT_SYSTEM_PROMPT},
@@ -180,7 +214,11 @@ class ReActAgent:
             for index, call in enumerate(response.tool_calls):
                 name = call["name"]
                 call_id = call.get("id") or f"call_{index}"
-                result = run_tool(name, call["arguments"])
+                call_index = call_counts.get(name, 0)
+                call_counts[name] = call_index + 1
+                result, fault_event = execute_with_faults(
+                    name, call["arguments"], self.injector, task_id, call_index, preferred_fault
+                )
                 self.logger.add_step(
                     trace,
                     {
@@ -189,6 +227,7 @@ class ReActAgent:
                         "action": name,
                         "arguments": call["arguments"],
                         "result": result,
+                        "fault": fault_event.to_dict() if fault_event else None,
                         "timestamp": time.time(),
                     },
                 )
@@ -203,5 +242,11 @@ class ReActAgent:
         else:
             final_answer = f"（达到最大步数 {self.max_steps}，未产生最终答案）"
 
+        tokens_after = getattr(self.llm, "total_tokens_used", None)
+        trace["token_usage"] = (
+            tokens_after - tokens_before
+            if tokens_before is not None and tokens_after is not None
+            else None
+        )
         self.logger.finalize(trace, final_answer)
         return trace

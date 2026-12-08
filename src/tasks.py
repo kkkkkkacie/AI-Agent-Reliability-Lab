@@ -3,13 +3,18 @@
 设计原则（对应 Research Proposal §4.4 可重复性）：
 - 版本固定为 w2-v1，四组实验（A/B/C/D）必须使用同一版本。
 - 每个任务有明确的成功判定标准，不依赖人工主观判断。
-- 故障注入条件 Week 3 再填；Week 2 先建立无故障基线。
+- Week 3 起每个任务带固定 `fault_condition`（F01–F05 各 4 个任务）；无故障基线忽略该字段。
 - 任务只依赖本地模拟工具，结果确定，不受外部服务波动影响。
 
 判定类型：
 - answer_contains：最终答案包含指定字符串
 - answer_all_contains：最终答案包含全部指定字符串
 - tool_called：执行轨迹中出现指定工具调用
+- valid_tool_result：至少有一次工具返回有效结果（非空且非错误/冲突/截断）
+
+版本说明：w3-v1 在 w2-v1 的 20 个任务不变前提下，统一追加 valid_tool_result 判定，
+修复 Week 3 实测发现的假阳性：工具全部失败时，模型凭参数知识答对仍被算作工具调用成功。
+w2-v1 仅用于 Week 2 历史记录，新实验一律使用 w3-v1。
 """
 
 from __future__ import annotations
@@ -17,7 +22,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-TASK_SET_VERSION = "w2-v1"
+TASK_SET_VERSION = "w3-v1"
+LEGACY_TASK_SET_VERSION = "w2-v1"  # Week 2 历史结果沿用，新实验不得使用
+
+# Week 3 故障计划：20 个任务覆盖 5 类故障，每类 4 个任务。
+# 该映射写入任务的 fault_condition 字段，作为固定实验条件；
+# 无故障基线（--fault 不指定）忽略此字段。
+FAULT_BY_TASK: dict[str, str] = {
+    "T01": "F01", "T02": "F02", "T03": "F03", "T04": "F04", "T05": "F05",
+    "T06": "F01", "T07": "F02", "T08": "F03", "T09": "F04", "T10": "F05",
+    "T11": "F01", "T12": "F02", "T13": "F03", "T14": "F04", "T15": "F05",
+    "T16": "F01", "T17": "F02", "T18": "F03", "T19": "F04", "T20": "F05",
+}
 
 
 @dataclass(frozen=True)
@@ -45,7 +61,8 @@ def _t(
         task=task,
         expected_steps=expected_steps,
         available_tools=available_tools,
-        success_criteria=criteria,
+        success_criteria=list(criteria) + [{"kind": "valid_tool_result"}],
+        fault_condition={"default_fault": FAULT_BY_TASK[task_id]} if task_id in FAULT_BY_TASK else None,
     )
 
 
@@ -119,7 +136,30 @@ def get_task(task_id: str) -> ExperimentTask:
     return TASKS_BY_ID[task_id]
 
 
-def check_success(task: ExperimentTask, final_answer: str, called_tools: list[str]) -> dict[str, Any]:
+INVALID_RESULT_MARKERS = (
+    "ERROR:",
+    "INVALID:",
+    "CONFLICT (F05)",
+    "TIMEOUT (F01)",
+    "PARAMETER_ERROR (F02)",
+    "truncated",
+)
+
+
+def is_valid_tool_result(result: Any) -> bool:
+    """判断一次工具返回是否可作为有效依据（不是空/错误/冲突/截断）。"""
+    text = str(result or "").strip()
+    if not text:
+        return False
+    return not any(marker in text for marker in INVALID_RESULT_MARKERS)
+
+
+def check_success(
+    task: ExperimentTask,
+    final_answer: str,
+    called_tools: list[str],
+    tool_results: list[Any] | None = None,
+) -> dict[str, Any]:
     """按任务的判定标准检查是否成功，返回逐项结果与总体结论。"""
     details: list[dict[str, Any]] = []
     for criterion in task.success_criteria:
@@ -130,6 +170,8 @@ def check_success(task: ExperimentTask, final_answer: str, called_tools: list[st
             passed = all(str(v) in final_answer for v in criterion["values"])
         elif kind == "tool_called":
             passed = criterion["value"] in called_tools
+        elif kind == "valid_tool_result":
+            passed = any(is_valid_tool_result(result) for result in (tool_results or []))
         else:
             passed = False
         details.append({"criterion": criterion, "passed": passed})

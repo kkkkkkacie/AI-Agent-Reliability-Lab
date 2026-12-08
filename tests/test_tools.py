@@ -8,7 +8,7 @@ try:
 except ImportError:
     pytest = None  # 允许不装 pytest 时用标准库直接运行本文件
 
-from src.tasks import TASK_SET_VERSION, TASKS, check_success, get_task
+from src.tasks import TASK_SET_VERSION, TASKS, check_success, get_task, is_valid_tool_result
 from src.tools import calculate, query_api, read_file, run_tool, search_data, verify_result
 
 
@@ -58,22 +58,35 @@ def test_verify_result() -> None:
 
 
 def test_task_set_integrity() -> None:
-    assert TASK_SET_VERSION == "w2-v1"
+    assert TASK_SET_VERSION == "w3-v1"
     assert len(TASKS) == 20
     assert len({task.task_id for task in TASKS}) == 20
     assert get_task("T09").task_id == "T09"
     for task in TASKS:
         assert task.success_criteria, f"{task.task_id} 缺少判定标准"
         assert task.available_tools, f"{task.task_id} 缺少可用工具"
+        assert task.success_criteria[-1] == {"kind": "valid_tool_result"}
+        assert task.fault_condition, f"{task.task_id} 缺少故障条件"
+
+
+def test_valid_tool_result() -> None:
+    assert is_valid_tool_result("67") is True
+    assert is_valid_tool_result("") is False
+    assert is_valid_tool_result("ERROR: TIMEOUT (F01)") is False
+    assert is_valid_tool_result("CONFLICT (F05): a vs b") is False
+    assert is_valid_tool_result("{status: ok, truncated") is False
 
 
 def test_check_success() -> None:
-    task = get_task("T09")  # 判定标准：答案含 67
-    assert check_success(task, "答案是 67", ["calculate"])["success"] is True
-    assert check_success(task, "答案是 60", ["calculate"])["success"] is False
-    with_tool = get_task("T01")  # 判定标准：答案含 ReAct + 调用过 search_data
-    assert check_success(with_tool, "ReAct 是推理与行动结合", ["search_data"])["success"] is True
-    assert check_success(with_tool, "ReAct 是推理与行动结合", [])["success"] is False
+    task = get_task("T09")  # 判定标准：答案含 67 + 有效工具结果
+    assert check_success(task, "答案是 67", ["calculate"], ["67"])["success"] is True
+    assert check_success(task, "答案是 60", ["calculate"], ["67"])["success"] is False
+    assert check_success(task, "答案是 67", ["calculate"], [""])["success"] is False
+    with_tool = get_task("T01")  # 答案含 ReAct + 调用过 search_data + 有效工具结果
+    good_result = "[react] ReAct 将推理与行动结合"
+    assert check_success(with_tool, "ReAct 是推理与行动结合", ["search_data"], [good_result])["success"] is True
+    assert check_success(with_tool, "ReAct 是推理与行动结合", [], [good_result])["success"] is False
+    assert check_success(with_tool, "ReAct 是推理与行动结合", ["search_data"], ["ERROR: TIMEOUT"])["success"] is False
 
 
 if __name__ == "__main__":
@@ -89,6 +102,7 @@ if __name__ == "__main__":
         test_query_api_hit_and_miss,
         test_verify_result,
         test_task_set_integrity,
+        test_valid_tool_result,
         test_check_success,
     ]
     if pytest is not None:

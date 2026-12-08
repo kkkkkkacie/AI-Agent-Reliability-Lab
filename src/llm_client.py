@@ -24,6 +24,7 @@ class LLMResponse:
 
     content: str
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    total_tokens: int | None = None  # None = 代理未返回，不得估算
 
     @property
     def has_tool_calls(self) -> bool:
@@ -39,6 +40,11 @@ class BaseLLMClient:
     @property
     def mode(self) -> str:
         raise NotImplementedError
+
+    @property
+    def total_tokens_used(self) -> int | None:
+        """累计 token；不支持统计时返回 None（不是 0）。"""
+        return None
 
 
 class MockLLMClient(BaseLLMClient):
@@ -132,10 +138,24 @@ class LiveLLMClient(BaseLLMClient):
         self._base_url = base_url
         self._model = model
         self._max_retries = max_retries
+        self._total_tokens: int | None = None
 
     @property
     def mode(self) -> str:
         return "live"
+
+    @property
+    def total_tokens_used(self) -> int | None:
+        return self._total_tokens
+
+    @staticmethod
+    def _extract_tokens(response: Any) -> int | None:
+        """从 API 响应提取 total_tokens；代理未返回时返回 None。"""
+        usage = getattr(response, "usage", None)
+        if usage is None:
+            return None
+        total = getattr(usage, "total_tokens", None)
+        return int(total) if total is not None else None
 
     @property
     def model(self) -> str:
@@ -188,6 +208,11 @@ class LiveLLMClient(BaseLLMClient):
             client = self._new_client()
             try:
                 response = self._request(client, messages, with_tools=False)
+            except APIError as exc:
+                raise RuntimeError(
+                    "LiteLLM 代理在 tools 与无 tools 两种模式下均返回错误；"
+                    "疑似代理侧不可用或模型名变更。请检查 OPENAI_BASE_URL / OPENAI_MODEL。"
+                ) from exc
             finally:
                 client.close()
 
@@ -204,7 +229,14 @@ class LiveLLMClient(BaseLLMClient):
                         "id": call.id,
                     }
                 )
-        return LLMResponse(content=message.content or "", tool_calls=tool_calls)
+        tokens = self._extract_tokens(response)
+        if tokens is not None:
+            self._total_tokens = (self._total_tokens or 0) + tokens
+        return LLMResponse(
+            content=message.content or "",
+            tool_calls=tool_calls,
+            total_tokens=tokens,
+        )
 
 
 def build_client(model: str | None = None) -> BaseLLMClient:
