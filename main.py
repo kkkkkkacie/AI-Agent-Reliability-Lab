@@ -40,13 +40,23 @@ load_env()
 
 
 def main() -> None:
-    task = sys.argv[1] if len(sys.argv) > 1 else "请介绍 ReAct 方法"
+    args = sys.argv[1:]
+    model_override: str | None = None
+    if "--model" in args:
+        index = args.index("--model")
+        if index + 1 >= len(args):
+            print("错误：--model 后需要指定模型名")
+            return
+        model_override = args[index + 1]
+        args = args[:index] + args[index + 2 :]
+
+    task = args[0] if args else "请介绍 ReAct 方法"
     log_dir = Path(__file__).parent / "logs"
 
-    llm = build_client()
+    llm = build_client(model=model_override)
     agent = BasicAgent(llm=llm, logger=TraceLogger(log_dir))
 
-    print(f"模式：{llm.mode}")
+    print(f"模式：{llm.mode} | 模型：{getattr(llm, 'model', 'mock')}")
     print(f"任务：{task}")
     print("-" * 50)
 
