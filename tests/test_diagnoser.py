@@ -68,6 +68,38 @@ def test_llm_diagnosis_parsing() -> None:
     assert diag.confidence is None
 
 
+def test_llm_parsing_preserves_f03a_f03b_suffix() -> None:
+    """Week 6 回归：F03a/F03b 不得因 upper()+截断被误变为 F03。"""
+    payload = {"fault_detected": True, "fault_type": "F03b"}
+    diag = diagnose_step("", 0, llm_text=json.dumps(payload))
+    assert diag.fault_type == "F03b"
+    diag_a = diagnose_step("", 0, llm_text=json.dumps({"fault_type": "F03a"}))
+    assert diag_a.fault_type == "F03a"
+    # 大写写法也应规范化到细分类型
+    diag_upper = diagnose_step("", 0, llm_text=json.dumps({"fault_type": "F03A"}))
+    assert diag_upper.fault_type == "F03a"
+
+
+def test_llm_parsing_handles_markdown_and_trailing_text() -> None:
+    """Week 6 回归：LLM 常在 JSON 外包代码块或加说明，不能误判为 unknown。"""
+    payload = {"fault_detected": True, "fault_type": "F03b", "evidence": ["x"]}
+    body = json.dumps(payload, ensure_ascii=False)
+    for wrapped in (
+        f"```json\n{body}\n```",
+        body + "\n\n以上为诊断结果。",
+        f"诊断如下：{body}",
+    ):
+        diag = diagnose_step("", 0, llm_text=wrapped)
+        assert diag.fault_type == "F03b", f"解析失败：{wrapped[:40]}"
+
+
+def test_llm_parsing_salvages_truncated_json() -> None:
+    """Week 6 回归：max_tokens 截断的 JSON 仍能提取已输出的 fault_type。"""
+    truncated = '{"fault_detected":true,"fault_type":"F03b","failure_step":1,"evidence":["tool_stat'
+    diag = diagnose_step("", 1, llm_text=truncated)
+    assert diag.fault_type == "F03b"
+
+
 def test_llm_diagnosis_invalid_json_degrades() -> None:
     diag = diagnose_step("x", 1, llm_text="not json")
     assert diag.fault_type is None
