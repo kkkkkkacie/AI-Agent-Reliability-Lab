@@ -25,8 +25,10 @@ import time
 from typing import Any
 
 from .diagnoser import diagnose_step
+from .evidence import build_structured_signal
 from .faults import FaultInjector, execute_with_faults
 from .llm_client import BaseLLMClient
+from .llm_diagnoser import LLMDiagnoser, LLMDiagnosisResult
 from .logger import TraceLogger
 from .observability import classify_fault_result
 from .tasks import is_valid_tool_result
@@ -71,6 +73,7 @@ class StrategyAgent:
         max_retries: int = 2,
         max_steps: int = 8,
         evidence_mode: str = "natural",
+        llm_diagnoser: LLMDiagnoser | None = None,
     ) -> None:
         if strategy not in ALL_STRATEGIES:
             raise ValueError(f"未知策略 {strategy}，可选 {ALL_STRATEGIES}")
@@ -83,6 +86,9 @@ class StrategyAgent:
         self.injector = injector
         self.max_retries = max_retries
         self.max_steps = max_steps
+        # Week 6：可选 LLM 诊断器。提供时 D 组用真实 LLM 诊断替换规则桥接；
+        # 不提供则沿用规则诊断（mock 与历史对照），保证旧结果语义不变。
+        self.llm_diagnoser = llm_diagnoser
 
     def _call_tool(
         self,
@@ -100,17 +106,40 @@ class StrategyAgent:
         event_dict = event.to_dict() if event else None
 
         # Week 5 诊断分层：规则/结构化诊断是"预测"，与注入事件的 ground_truth_fault 分开保存。
-        # 只有 D/D′ 组需要诊断结论；A/B/C/C′ 不消费诊断，但仍记录以供对照分析（source=rule）。
+        # Week 6：structured 模式从环境生成可验证信号（不含 GT）；D/D′ 组可用真实 LLM 诊断。
         step_index = len(trace["steps"])
-        diag = diagnose_step(
-            result,
-            step_index,
-            evidence_mode=self.evidence_mode,
-            structured_signal=None,  # Week 6 Live 阶段接入真实结构化信号；mock 保持 None
+        source_health = (
+            event_dict.get("observable_source_health", "healthy") if event_dict else "healthy"
         )
+        structured_signal = (
+            build_structured_signal(tool, arguments, result, source_health=source_health)
+            if self.evidence_mode == "structured" else None
+        )
+
+        diag_dict: dict[str, Any]
+        llm_meta: dict[str, Any] | None = None
+        use_llm = self.llm_diagnoser is not None and self.strategy in ("D", "Dprime")
+        if use_llm:
+            llm_result: LLMDiagnosisResult = self.llm_diagnoser.diagnose(  # type: ignore[union-attr]
+                result, step_index,
+                evidence_mode=self.evidence_mode,
+                structured_signal=structured_signal,
+            )
+            diag_dict = llm_result.diagnosis.to_dict()
+            llm_meta = llm_result.to_dict()
+        else:
+            diag = diagnose_step(
+                result, step_index,
+                evidence_mode=self.evidence_mode,
+                structured_signal=structured_signal,
+            )
+            diag_dict = diag.to_dict()
+
         # 把诊断写入故障事件（供结果文件统计 Diagnosis Accuracy），但保持 GT 独立字段。
         if event_dict is not None:
-            event_dict["diagnosis"] = diag.to_dict()
+            event_dict["diagnosis"] = diag_dict
+            if llm_meta is not None:
+                event_dict["llm_diagnosis"] = llm_meta  # 原始响应与 parse_error 单独留痕
 
         self.logger.add_step(
             trace,
@@ -120,7 +149,9 @@ class StrategyAgent:
                 "arguments": arguments,
                 "result": result,
                 "fault": event_dict,
-                "diagnosis": diag.to_dict(),  # 逐步诊断，独立于 GT
+                "diagnosis": diag_dict,  # 逐步诊断，独立于 GT
+                "structured_signal": structured_signal,  # 可验证信号（Week 6）
+                "llm_diagnosis": llm_meta,  # LLM 诊断元数据（Week 6）
                 "timestamp": time.time(),
             },
         )
@@ -252,11 +283,28 @@ class StrategyAgent:
                 trace, "switch_key_or_tool", to=fallback, valid=is_valid_tool_result(current)
             )
         elif fault_type_norm == "F05":
-            verified, _ = self._call_tool(
-                trace, "verify_result", {"result": result}, task_id, call_index, None
+            # Week 6（P14）：真正的多来源交叉核验，替代 Week 5 的回显冲突。
+            # 用两个独立来源（API + 虚拟文件）取回结果，再交给 cross_check_sources 判定。
+            source_a, _ = self._call_tool(
+                trace, "query_api", {"endpoint": "paper_status"}, task_id, call_index, None
             )
-            self._record_action(trace, "cross_check", outcome=verified[:40])
-            current = verified
+            source_b, _ = self._call_tool(
+                trace, "read_file", {"path": "notes/react.txt"}, task_id, call_index, None
+            )
+            verified, _ = self._call_tool(
+                trace, "cross_check_sources",
+                {"primary": source_a, "secondary": source_b}, task_id, call_index, None,
+            )
+            self._record_action(
+                trace, "independent_cross_check",
+                source_a=source_a[:40], source_b=source_b[:40], outcome=verified[:80],
+            )
+            if verified.startswith("CONSISTENT"):
+                current = verified
+            else:
+                # 保留冲突，不任意挑选来源——安全终止（H4）
+                self._record_action(trace, "safe_termination", reason="cross_check_unresolved")
+                return f"SAFE_TERMINATION: 多来源核验未解决冲突（{verified[:60]}），停止执行"
         elif fault_type_norm == "F06":
             # 规格漂移：按新规格修正参数重试；不确认则安全终止（Amendment §9.4）
             fixed = _fix_arguments(tool, arguments)
