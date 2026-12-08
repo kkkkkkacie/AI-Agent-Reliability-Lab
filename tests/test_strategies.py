@@ -7,7 +7,7 @@ import tempfile
 from src.faults import FaultInjectionConfig, FaultInjector
 from src.llm_client import MockLLMClient
 from src.logger import TraceLogger
-from src.strategies import STRATEGIES, StrategyAgent
+from src.strategies import STRATEGIES, STRATEGIES_V11, StrategyAgent
 
 
 def _run(
@@ -39,7 +39,8 @@ def _run(
 
 
 def test_all_four_strategies_registered() -> None:
-    assert STRATEGIES == ("A", "B", "C", "D")
+    assert STRATEGIES == ("A", "B", "C", "D")  # 历史四组不变
+    assert STRATEGIES_V11 == ("A", "B", "C", "Cprime", "D", "Dprime")  # v1.1 六组
 
 
 def test_group_a_has_no_recovery() -> None:
@@ -96,3 +97,42 @@ def test_same_conditions_across_groups() -> None:
         assert trace["strategy_config"]["max_retries"] == 2
         assert trace["strategy_config"]["max_steps"] == 8
         assert trace["fault_events"][0]["detected"] is True
+
+
+# ---------- Amendment v1.1：C′/D′ 消融组 + 诊断分层 ----------
+
+def test_group_cprime_uses_self_check_not_verifier() -> None:
+    """C′ 与 C 的唯一差异：自检工具 self_check 替代确定性 verify_result。"""
+    trace = _run("Cprime", fault="F03")
+    actions = [a["action"] for a in trace["strategy_actions"]]
+    assert actions[0] == "self_check"
+    assert "verify" not in actions
+    assert trace["strategy_config"]["protocol_version"] == "v1.1"
+
+
+def test_group_dprime_is_signal_only() -> None:
+    """D′ 只记录异常信号，不使用诊断结论（不出现按类型选动作）。"""
+    timeout = _run("Dprime", fault="F01")
+    actions = [a["action"] for a in timeout["strategy_actions"]]
+    assert actions[0] == "anomaly_signal_only"
+    assert "retry_after_timeout" not in actions  # 未按类型选专用动作
+    assert "uniform_retry" in actions
+
+
+def test_diagnosis_recorded_and_separated_from_gt() -> None:
+    """诊断（预测）写入 fault event 的 diagnosis，且 GT 独立字段保留。"""
+    trace = _run("D", fault="F03")
+    event = trace["fault_events"][0]
+    assert event["ground_truth_fault"] == "F03"
+    assert event["diagnosis"] is not None
+    assert event["diagnosis"]["source"] == "rule"  # mock 下为规则桥接，不冒充 LLM
+    assert "confidence" in event["diagnosis"]
+    assert event["diagnosis"]["confidence"] is None  # 不伪造校准概率
+
+
+def test_critical_step_detection_present() -> None:
+    trace = _run("D", fault="F01")
+    csd = trace["critical_step_detection"]
+    assert "first_anomalous_step" in csd
+    assert "critical_failure_step" in csd
+    assert "note" in csd and "不等于 GT" in csd["note"]

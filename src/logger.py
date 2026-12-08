@@ -14,6 +14,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .diagnoser import locate_critical_step
 from .observability import classify_fault_result, observe_recovery
 
 
@@ -69,6 +70,28 @@ class TraceLogger:
         trace["fault_events"] = fault_events
         trace["fault_injected"] = len(fault_events)
         trace["fault_types"] = sorted({event["fault_type"] for event in fault_events})
+
+        # Week 5（Amendment v1.1）：关键失败步骤定位（自动预测，须与人工标注对照）。
+        # 逐步诊断由 StrategyAgent 写入 step["diagnosis"]；老轨迹（BasicAgent/ReActAgent）
+        # 可能没有该字段，用规则标签兜底构造，只作预测不冒充 GT。
+        from .diagnoser import Diagnosis
+
+        diagnoses: list[Any] = []
+        for index in tool_indices:
+            step = steps[index]
+            diag = step.get("diagnosis")
+            if diag is None:
+                diag = Diagnosis(
+                    fault_detected=bool(step.get("rule_fault_label")),
+                    fault_type=step.get("rule_fault_label"),
+                    failure_step=index,
+                    root_cause_hypothesis=step.get("rule_fault_label") or "none",
+                    evidence=[f"rule_label={step.get('rule_fault_label')}"],
+                    source="rule_fallback",
+                ).to_dict()
+            diagnoses.append(diag)
+        trace["critical_step_detection"] = locate_critical_step(steps, diagnoses)
+
         trace["rule_detection"] = {
             "evaluated_calls": len(tool_indices),
             "flagged_calls": sum(1 for index in tool_indices if steps[index]["rule_fault_label"]),

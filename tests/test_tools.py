@@ -8,8 +8,13 @@ try:
 except ImportError:
     pytest = None  # 允许不装 pytest 时用标准库直接运行本文件
 
-from src.tasks import TASK_SET_VERSION, TASKS, check_success, get_task, is_valid_tool_result
-from src.tools import calculate, query_api, read_file, run_tool, search_data, verify_result
+from src.tasks import (
+    LEGITIMATE_EMPTY_TASK_IDS, TASK_SET_VERSION, TASKS,
+    check_success, get_task, is_valid_tool_result,
+)
+from src.tools import (
+    calculate, query_api, read_file, run_tool, search_data, self_check, verify_result,
+)
 
 
 def test_search_data_hit() -> None:
@@ -55,10 +60,22 @@ def test_verify_result() -> None:
     assert "VALID" in verify_result("晴，26 摄氏度", "26")
     assert "INVALID" in verify_result("", "26")
     assert "INVALID" in verify_result("ERROR: 除零错误")
+    # Amendment v1.1：确定性验证器需拦截冲突/漂移/截断
+    assert "INVALID" in verify_result("CONFLICT (F05): a vs b")
+    assert "INVALID" in verify_result("SPECIFICATION_DRIFT (F06)")
+    assert "INVALID" in verify_result("{status: ok, truncated")
+
+
+def test_self_check_is_distinct_from_verifier() -> None:
+    """C′ 的自我检查不含外部验证信号：对 ERROR 文本可能误接受（体现 H1 边界）。"""
+    assert "SELF_CHECK" in self_check("RESULT: 晴")
+    assert "SELF_CHECK" in self_check("")  # 空结果会被自我检查指出
+    # 与确定性验证器不同：self_check 不解析 ERROR 语义，只做表面判断
+    assert "INVALID" not in self_check("ERROR: 除零错误")
 
 
 def test_task_set_integrity() -> None:
-    assert TASK_SET_VERSION == "w3-v1"
+    assert TASK_SET_VERSION == "w5-v1"
     assert len(TASKS) == 20
     assert len({task.task_id for task in TASKS}) == 20
     assert get_task("T09").task_id == "T09"
@@ -67,6 +84,10 @@ def test_task_set_integrity() -> None:
         assert task.available_tools, f"{task.task_id} 缺少可用工具"
         assert task.success_criteria[-1] == {"kind": "valid_tool_result"}
         assert task.fault_condition, f"{task.task_id} 缺少故障条件"
+    # Amendment v1.1：合法空结果 GT 标注存在且只标在指定任务
+    assert LEGITIMATE_EMPTY_TASK_IDS == {"T08", "T18"}
+    assert get_task("T08").legitimate_empty_gt is True
+    assert get_task("T01").legitimate_empty_gt is False
 
 
 def test_valid_tool_result() -> None:
@@ -101,6 +122,7 @@ if __name__ == "__main__":
         test_read_file_hit_and_miss,
         test_query_api_hit_and_miss,
         test_verify_result,
+        test_self_check_is_distinct_from_verifier,
         test_task_set_integrity,
         test_valid_tool_result,
         test_check_success,

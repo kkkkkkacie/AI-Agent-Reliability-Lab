@@ -16,14 +16,21 @@ FAULT_MARKERS: dict[str, tuple[str, ...]] = {
     "F02": ("PARAMETER_ERROR (F02)",),
     "F04": ("truncated",),
     "F05": ("CONFLICT (F05)",),
+    "F06": ("SPECIFICATION_DRIFT (F06)",),
 }
 
 
 def classify_fault_result(result: Any) -> str | None:
-    """按工具返回文本判定故障类型；无法判定返回 None。"""
+    """按工具返回文本判定故障类型（规则检测器，评估用 oracle 标签）。
+
+    Amendment v1.1 边界：
+    - 空结果只能判为 'F03'（合并类），规则检测器**无法**区分 F03a/F03b——
+      因为两者对 Agent 的文本相同。区分合法空/异常缺失是 LLM Diagnoser 与人工标注的任务。
+      因此返回 'F03' 是诚实的「无法细分」标签，不得伪装成 F03a 或 F03b。
+    """
     text = str(result or "").strip()
     if not text:
-        return "F03"  # 空结果
+        return "F03"  # 空结果：规则层无法细分为 F03a/F03b
     for fault_type, markers in FAULT_MARKERS.items():
         if any(marker in text for marker in markers):
             return fault_type

@@ -1,20 +1,22 @@
-"""固定实验任务集（Week 2 版，20 个任务）。
+"""固定实验任务集（Week 5 版，20 个任务）。
 
 设计原则（对应 Research Proposal §4.4 可重复性）：
-- 版本固定为 w2-v1，四组实验（A/B/C/D）必须使用同一版本。
 - 每个任务有明确的成功判定标准，不依赖人工主观判断。
-- Week 3 起每个任务带固定 `fault_condition`（F01–F05 各 4 个任务）；无故障基线忽略该字段。
+- 每个任务带固定 `fault_condition`；无故障基线（--fault 不指定）忽略该字段。
 - 任务只依赖本地模拟工具，结果确定，不受外部服务波动影响。
 
 判定类型：
-- answer_contains：最终答案包含指定字符串
-- answer_all_contains：最终答案包含全部指定字符串
+- answer_contains / answer_all_contains：最终答案包含指定字符串
 - tool_called：执行轨迹中出现指定工具调用
 - valid_tool_result：至少有一次工具返回有效结果（非空且非错误/冲突/截断）
 
-版本说明：w3-v1 在 w2-v1 的 20 个任务不变前提下，统一追加 valid_tool_result 判定，
-修复 Week 3 实测发现的假阳性：工具全部失败时，模型凭参数知识答对仍被算作工具调用成功。
-w2-v1 仅用于 Week 2 历史记录，新实验一律使用 w3-v1。
+版本演进（不覆盖旧版）：
+- w2-v1：Week 2 初版（20 任务）。
+- w3-v1：追加 valid_tool_result，修复假阳性；Week 3/4 使用。
+- **w5-v1**：Amendment v1.1——F03 拆为 F03a(合法空)/F03b(异常缺失)，
+  新增 F06(规格漂移)；任务写入合法空结果 GT 标注。20 个任务文本不变，保证可比性。
+
+TASK_SET_VERSION 指向当前版本 w5-v1；历史结果文件中的版本字符串不改写。
 """
 
 from __future__ import annotations
@@ -22,18 +24,30 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-TASK_SET_VERSION = "w3-v1"
-LEGACY_TASK_SET_VERSION = "w2-v1"  # Week 2 历史结果沿用，新实验不得使用
+TASK_SET_VERSION = "w5-v1"
+LEGACY_TASK_SET_VERSIONS = ("w2-v1", "w3-v1")  # 历史结果沿用，新实验不得使用
 
-# Week 3 故障计划：20 个任务覆盖 5 类故障，每类 4 个任务。
-# 该映射写入任务的 fault_condition 字段，作为固定实验条件；
-# 无故障基线（--fault 不指定）忽略此字段。
+# Week 3 故障计划（w3-v1，五类，历史保留）：20 任务，每类 4 个。
 FAULT_BY_TASK: dict[str, str] = {
     "T01": "F01", "T02": "F02", "T03": "F03", "T04": "F04", "T05": "F05",
     "T06": "F01", "T07": "F02", "T08": "F03", "T09": "F04", "T10": "F05",
     "T11": "F01", "T12": "F02", "T13": "F03", "T14": "F04", "T15": "F05",
     "T16": "F01", "T17": "F02", "T18": "F03", "T19": "F04", "T20": "F05",
 }
+
+# Week 5 故障计划（w5-v1，Amendment v1.1）：把原 4 个 F03 任务拆为 F03a/F03b，
+# 并把 1 个任务改为 F06 扩展故障。其余类型分布保持。
+FAULT_BY_TASK_V11: dict[str, str] = {
+    "T01": "F01", "T02": "F02", "T03": "F03b", "T04": "F04", "T05": "F05",
+    "T06": "F01", "T07": "F02", "T08": "F03a", "T09": "F04", "T10": "F05",
+    "T11": "F01", "T12": "F02", "T13": "F03b", "T14": "F04", "T15": "F05",
+    "T16": "F06", "T17": "F02", "T18": "F03a", "T19": "F04", "T20": "F05",
+}
+
+# 合法空结果 GT：这些任务在「无故障」时查询本就应返回空（例如查询知识库中不存在的条目）。
+# Amendment §4.2 要求：必须在 GT 中明确哪些空是合法的。此处以任务 ID 标注，
+# 供 Week 6/7 的 F03a 诊断评估使用（Agent 不应把合法空结果当作故障处理）。
+LEGITIMATE_EMPTY_TASK_IDS: frozenset[str] = frozenset({"T08", "T18"})
 
 
 @dataclass(frozen=True)
@@ -45,6 +59,7 @@ class ExperimentTask:
     available_tools: list[str]
     success_criteria: list[dict[str, Any]]
     fault_condition: dict[str, Any] | None = field(default=None)
+    legitimate_empty_gt: bool = field(default=False)  # Amendment v1.1：合法空结果 GT 标注
 
 
 def _t(
@@ -62,7 +77,11 @@ def _t(
         expected_steps=expected_steps,
         available_tools=available_tools,
         success_criteria=list(criteria) + [{"kind": "valid_tool_result"}],
-        fault_condition={"default_fault": FAULT_BY_TASK[task_id]} if task_id in FAULT_BY_TASK else None,
+        fault_condition={
+            "default_fault": FAULT_BY_TASK_V11[task_id],
+            "legacy_fault": FAULT_BY_TASK.get(task_id),  # w3-v1 历史对照，不参与现行注入
+        },
+        legitimate_empty_gt=task_id in LEGITIMATE_EMPTY_TASK_IDS,
     )
 
 

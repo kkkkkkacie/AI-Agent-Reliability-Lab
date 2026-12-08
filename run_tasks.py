@@ -27,10 +27,10 @@ from pathlib import Path
 from typing import Any
 
 from src.agent import BasicAgent, ReActAgent
-from src.faults import FAULT_TYPES, FaultInjectionConfig, FaultInjector
+from src.faults import ALL_FAULT_TYPES, FaultInjectionConfig, FaultInjector
 from src.llm_client import build_client
 from src.logger import TraceLogger
-from src.strategies import STRATEGIES, StrategyAgent
+from src.strategies import ALL_STRATEGIES, StrategyAgent
 from src.tasks import TASK_SET_VERSION, TASKS, check_success, is_valid_tool_result
 
 
@@ -65,18 +65,45 @@ def current_commit() -> str | None:
         return None
 
 
+def _diagnosis_accuracy(fault_events: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """计算诊断准确率：模型预测 vs Ground Truth（Amendment v1.1 指标 A）。
+
+    只统计有 diagnosis 的事件。F03a/F03b 的 GT 细分 vs 规则诊断只能到 F03，
+    如实记为不匹配（体现「规则层无法细分」的边界），不伪造匹配。
+    """
+    evaluated = [e for e in fault_events if e.get("diagnosis")]
+    if not evaluated:
+        return None
+    correct = 0
+    for event in evaluated:
+        gt = event.get("ground_truth_fault") or event.get("fault_type")
+        pred = event["diagnosis"].get("fault_type")
+        if pred == gt:
+            correct += 1
+    return {
+        "evaluated": len(evaluated),
+        "correct": correct,
+        "accuracy": round(correct / len(evaluated), 4),
+        "note": "诊断预测 vs 注入 GT；规则诊断无法细分 F03a/F03b，按不匹配计",
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="运行固定任务集并统计成功率")
     parser.add_argument(
-        "--strategy", choices=[*STRATEGIES, "baseline", "react"], default="A",
-        help="A/B/C/D 四组策略；baseline=旧 A 组别名，react=Week 2 执行器",
+        "--strategy", choices=[*ALL_STRATEGIES, "baseline", "react"], default="A",
+        help="A/B/C/Cprime/D/Dprime 六组（v1.1）；baseline/react 为旧执行器别名",
     )
     parser.add_argument("--max-retries", type=int, default=2, help="B 组固定重试上限（默认 2）")
+    parser.add_argument(
+        "--evidence-mode", choices=["structured", "natural"], default="natural",
+        help="EQ1：诊断证据模式，structured=结构化信号，natural=自然语言（默认）",
+    )
     parser.add_argument("--mode", choices=["live", "mock"], default=None)
     parser.add_argument("--model", default=None)
     parser.add_argument("--limit", type=int, default=20)
     parser.add_argument("--ids", nargs="*", default=None)
-    parser.add_argument("--fault", choices=["all", *FAULT_TYPES], default=None)
+    parser.add_argument("--fault", choices=["all", *ALL_FAULT_TYPES], default=None)
     parser.add_argument("--fault-rate", type=float, default=1.0)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
@@ -94,7 +121,7 @@ def main() -> None:
     os.environ["LAB_TASK_SET"] = TASK_SET_VERSION
 
     if args.fault:
-        fault_types = FAULT_TYPES if args.fault == "all" else (args.fault,)
+        fault_types = ALL_FAULT_TYPES if args.fault == "all" else (args.fault,)
         fault_config = FaultInjectionConfig(
             enabled=True,
             fault_types=fault_types,
@@ -109,13 +136,14 @@ def main() -> None:
 
     llm = build_client(model=args.model)
     logger = TraceLogger(Path(__file__).parent / "logs")
-    if args.strategy in STRATEGIES:
+    if args.strategy in ALL_STRATEGIES:
         agent: Any = StrategyAgent(
             llm=llm,
             logger=logger,
             strategy=args.strategy,
             injector=injector,
             max_retries=args.max_retries,
+            evidence_mode=args.evidence_mode,
         )
     elif args.strategy == "react":
         agent = ReActAgent(llm=llm, logger=logger, injector=injector)
@@ -169,6 +197,8 @@ def main() -> None:
             "fault_injected": trace["fault_injected"],
             "fault_events": trace["fault_events"],
             "rule_detection": trace["rule_detection"],
+            "critical_step_detection": trace.get("critical_step_detection"),
+            "diagnosis_accuracy": _diagnosis_accuracy(trace["fault_events"]),
             "success": verdict["success"],
             "criteria_details": verdict["details"],
             "final_answer": trace["final_answer"][:500],

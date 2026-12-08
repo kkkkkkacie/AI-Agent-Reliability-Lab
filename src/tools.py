@@ -31,8 +31,8 @@ MOCK_DATA: dict[str, str] = {
 
 VIRTUAL_FILES: dict[str, str] = {
     "notes/react.txt": "ReAct = Reasoning + Acting。 Thought 规划、Action 交互、Observation 反馈。",
-    "notes/faults.txt": "F01 Timeout, F02 Parameter Error, F03 Empty Result, F04 Format Error, F05 Source Conflict.",
-    "data/experiment.json": '{"tasks": 20, "strategies": ["A", "B", "C", "D"], "seed": 42}',
+    "notes/faults.txt": "F01 Timeout, F02 Parameter Error, F03 Empty/F03a Legitimate Empty/F03b Abnormal Missing, F04 Format Error, F05 Source Conflict, F06 Specification Drift.",
+    "data/experiment.json": '{"tasks": 20, "strategies": ["A", "B", "C", "Cprime", "D", "Dprime"], "seed": 42}',
     "data/metrics.txt": "成功率 = 成功任务数 / 总任务数；恢复率 = 成功恢复数 / 故障数。",
 }
 
@@ -109,15 +109,35 @@ def query_api(endpoint: str, params: str = "") -> str:
 
 
 def verify_result(result: str, expected: str = "") -> str:
-    """检查结果有效性：空结果、工具错误、预期值缺失均判为无效。"""
+    """检查结果有效性：空结果、工具错误、预期值缺失均判为无效。
+
+    这是**确定性外部验证器**（Amendment §4/§7 中 C 组与 H1 的"外部可验证信号"）。
+    """
     text = str(result).strip()
     if not text:
         return "INVALID: 结果为空"
     if text.startswith("ERROR:") or text.startswith("INVALID:"):
         return f"INVALID: 上游结果异常 ({text})"
+    if "CONFLICT (F05)" in text or "SPECIFICATION_DRIFT (F06)" in text or "truncated" in text:
+        return f"INVALID: 上游结果异常 ({text})"
     if expected and str(expected) not in text:
         return f"INVALID: 未包含预期值 {expected}"
     return f"VALID: {text}"
+
+
+def self_check(result: str) -> str:
+    """LLM 自我检查（C′ 组用，Amendment §6.2）——与确定性验证器的对照。
+
+    重要边界：真实 Live 模式下这应是"同一模型对自己输出的判断"；本 mock 版用
+    文本启发式近似（只看是否非空，不校验错误码/schema/多来源），**刻意不具备
+    外部可验证信号的严格性**——这正是 H1 要检验的边界条件。它的判定是"预测"，
+    不能当作 Ground Truth。Live 接入时替换为真实 LLM 调用，并保留 source 标记。
+    """
+    text = str(result or "").strip()
+    if not text:
+        return "SELF_CHECK: 结果为空，似乎不可用"
+    # mock 自我检查：只做表面判断，不解析 ERROR/CONFLICT 语义（体现自我检查的局限）
+    return f"SELF_CHECK: 这段结果看起来可以用于回答（{text[:40]}）"
 
 
 # ---------- 注册表与 schema ----------
@@ -128,6 +148,7 @@ TOOL_REGISTRY: dict[str, Callable[..., Any]] = {
     "read_file": read_file,
     "query_api": query_api,
     "verify_result": verify_result,
+    "self_check": self_check,
 }
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -186,12 +207,26 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
         "type": "function",
         "function": {
             "name": "verify_result",
-            "description": "验证结果是否有效，检查空结果、错误与预期值。",
+            "description": "确定性验证结果是否有效（外部可验证信号）。",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "result": {"type": "string", "description": "待验证的结果文本"},
                     "expected": {"type": "string", "description": "可选：期望包含的值"},
+                },
+                "required": ["result"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "self_check",
+            "description": "LLM 自我检查结果是否有效（C′ 消融组用，不含外部验证信号）。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "result": {"type": "string", "description": "待自我检查的结果文本"},
                 },
                 "required": ["result"],
             },

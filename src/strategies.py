@@ -1,14 +1,21 @@
-"""A/B/C/D 四组实验策略（Week 4）。
+"""实验策略执行器（Week 4 四组；Week 5 按 Amendment v1.1 增 C′/D′ 消融组）。
 
-四组共用同一任务集、工具环境、故障计划与 LLM；唯一变量是工具结果的处理策略：
+各组共用同一任务集、工具环境、故障计划与 LLM；唯一变量是工具结果的处理策略：
 
 - A Baseline：直接使用工具结果，无恢复机制。
 - B Fixed Retry：结果无效时固定重试同一工具同一参数（最多 max_retries 次）。
-- C Result Verification：每次调用后调用 verify_result 检查；无效则重试并复核。
-- D Adaptive Recovery：按故障类型选择恢复动作；无法可靠恢复时安全终止。
+- C Verify（确定性外部验证）：每次调用后 verify_result 检查；无效则重试并复核。
+- C′ Self-Check（消融）：把 C 的确定性验证器换成**LLM 自我检查**（self_check），
+      检验 H1 的边界——去掉外部可验证信号后验证是否仍有效。除验证器外与 C 完全一致。
+- D Adaptive：按故障类型选择恢复动作；无法可靠恢复时安全终止。
+- D′ Signal-Only（消融）：只给「有异常」的信号、不给诊断结论，由控制器用统一策略恢复；
+      与 D 的唯一差异是**是否提供诊断结果**，隔离诊断信息本身的贡献。
 
-边界：D 组是 Week 4 的**规则驱动初始版**，不是 Week 5–6 的 LLM 自主诊断模块。
-所有恢复动作都写入轨迹 `strategy_actions`，供 Week 7 分析可靠性—成本权衡。
+边界：
+- D/D′ 目前是**规则驱动版**，不是 Week 6 的 LLM 自主诊断模块；这正好用于
+  在 mock 下验证消融组逻辑，不代表真实 LLM 诊断能力（Amendment §8.5）。
+- 所有恢复动作写入 `strategy_actions`，诊断写入 `diagnosis`（与 GT 分离）。
+- C′/D′ 资源预算与 A/B/C/D 一致；额外调用（如 self_check）计入成本分析。
 """
 
 from __future__ import annotations
@@ -17,13 +24,18 @@ import json
 import time
 from typing import Any
 
+from .diagnoser import diagnose_step
 from .faults import FaultInjector, execute_with_faults
 from .llm_client import BaseLLMClient
 from .logger import TraceLogger
 from .observability import classify_fault_result
 from .tasks import is_valid_tool_result
 
+# Week 4 四组（历史）：保持不变，保证旧结果语义不变。
 STRATEGIES: tuple[str, ...] = ("A", "B", "C", "D")
+# Amendment v1.1 六组（Week 5 起）：新增两个消融组。
+STRATEGIES_V11: tuple[str, ...] = ("A", "B", "C", "Cprime", "D", "Dprime")
+ALL_STRATEGIES: tuple[str, ...] = STRATEGIES_V11
 
 FALLBACK_TOOL: dict[str, str] = {
     "search_data": "read_file",
@@ -58,9 +70,13 @@ class StrategyAgent:
         injector: FaultInjector | None = None,
         max_retries: int = 2,
         max_steps: int = 8,
+        evidence_mode: str = "natural",
     ) -> None:
-        if strategy not in STRATEGIES:
-            raise ValueError(f"未知策略 {strategy}，可选 {STRATEGIES}")
+        if strategy not in ALL_STRATEGIES:
+            raise ValueError(f"未知策略 {strategy}，可选 {ALL_STRATEGIES}")
+        if evidence_mode not in ("structured", "natural"):
+            raise ValueError("evidence_mode 必须是 structured 或 natural")
+        self.evidence_mode = evidence_mode  # EQ1：结构化证据 vs 自然语言
         self.llm = llm
         self.logger = logger
         self.strategy = strategy
@@ -81,6 +97,21 @@ class StrategyAgent:
         result, event = execute_with_faults(
             tool, arguments, self.injector, task_id, call_index, preferred_fault
         )
+        event_dict = event.to_dict() if event else None
+
+        # Week 5 诊断分层：规则/结构化诊断是"预测"，与注入事件的 ground_truth_fault 分开保存。
+        # 只有 D/D′ 组需要诊断结论；A/B/C/C′ 不消费诊断，但仍记录以供对照分析（source=rule）。
+        step_index = len(trace["steps"])
+        diag = diagnose_step(
+            result,
+            step_index,
+            evidence_mode=self.evidence_mode,
+            structured_signal=None,  # Week 6 Live 阶段接入真实结构化信号；mock 保持 None
+        )
+        # 把诊断写入故障事件（供结果文件统计 Diagnosis Accuracy），但保持 GT 独立字段。
+        if event_dict is not None:
+            event_dict["diagnosis"] = diag.to_dict()
+
         self.logger.add_step(
             trace,
             {
@@ -88,11 +119,12 @@ class StrategyAgent:
                 "tool": tool,
                 "arguments": arguments,
                 "result": result,
-                "fault": event.to_dict() if event else None,
+                "fault": event_dict,
+                "diagnosis": diag.to_dict(),  # 逐步诊断，独立于 GT
                 "timestamp": time.time(),
             },
         )
-        return result, event.to_dict() if event else None
+        return result, event_dict
 
     def _record_action(self, trace: dict[str, Any], action: str, **fields: Any) -> None:
         trace["strategy_actions"].append({"action": action, **fields})
@@ -128,11 +160,15 @@ class StrategyAgent:
                     break
             return current
 
-        if self.strategy == "C":
+        if self.strategy in ("C", "Cprime"):
+            # C：确定性外部验证器 verify_result；C′：LLM 自我检查 self_check。
+            # 两者唯一差异是验证器，用于检验 H1 边界（外部可验证信号是否必要）。
+            verifier = "verify_result" if self.strategy == "C" else "self_check"
+            action_tag = "verify" if self.strategy == "C" else "self_check"
             verified, _ = self._call_tool(
-                trace, "verify_result", {"result": result}, task_id, call_index, None
+                trace, verifier, {"result": result}, task_id, call_index, None
             )
-            self._record_action(trace, "verify", outcome=verified[:40])
+            self._record_action(trace, action_tag, outcome=verified[:40])
             current = result
             if not is_valid_tool_result(result):
                 current, _ = self._call_tool(
@@ -142,12 +178,38 @@ class StrategyAgent:
                     trace, "retry_after_invalid", tool=tool, valid=is_valid_tool_result(current)
                 )
                 verified, _ = self._call_tool(
-                    trace, "verify_result", {"result": current}, task_id, call_index + 1, None
+                    trace, verifier, {"result": current}, task_id, call_index + 1, None
                 )
-                self._record_action(trace, "verify_after_retry", outcome=verified[:40])
+                self._record_action(trace, f"{action_tag}_after_retry", outcome=verified[:40])
             return f"{verified}\n工具结果：{current}"
 
-        # D 组：按故障类型选择恢复动作
+        # D′ 消融组：只给「有异常」的信号，不给诊断结论；控制器用统一策略恢复。
+        # 与 D 的唯一差异：不按故障类型选动作（隔离诊断信息本身的贡献）。
+        if self.strategy == "Dprime":
+            anomaly_signal = (event is not None) or (classify_fault_result(result) is not None)
+            self._record_action(trace, "anomaly_signal_only", detected=anomaly_signal)
+            if not anomaly_signal:
+                return result
+            current = result
+            # 统一策略（不看 fault_type）：同工具重试一次 → 换工具一次 → 安全终止
+            current, _ = self._call_tool(
+                trace, tool, arguments, task_id, call_index + 1, preferred_fault
+            )
+            self._record_action(trace, "uniform_retry", valid=is_valid_tool_result(current))
+            if not is_valid_tool_result(current):
+                fallback = FALLBACK_TOOL.get(tool, tool)
+                current, _ = self._call_tool(
+                    trace, fallback, _fix_arguments(fallback, arguments),
+                    task_id, call_index + 2, preferred_fault,
+                )
+                self._record_action(trace, "uniform_switch", to=fallback,
+                                    valid=is_valid_tool_result(current))
+            if not is_valid_tool_result(current):
+                self._record_action(trace, "safe_termination", reason="uniform_recovery_failed")
+                return "SAFE_TERMINATION: 统一恢复后仍无有效结果，停止执行并报告不确定性"
+            return current
+
+        # D 组：按故障类型选择恢复动作（使用诊断结论 = event.fault_type）
         if is_valid_tool_result(result):
             verified, _ = self._call_tool(
                 trace, "verify_result", {"result": result}, task_id, call_index, None
@@ -156,8 +218,10 @@ class StrategyAgent:
             return f"{verified}\n{result}"
 
         fault_type = event["fault_type"] if event else classify_fault_result(result)
+        # Amendment v1.1：F03a/F03b 归到空结果类处理；F06 重新读取规格（用修正参数模拟）。
+        fault_type_norm = "F03" if fault_type in ("F03a", "F03b") else fault_type
         current = result
-        if fault_type == "F01":
+        if fault_type_norm == "F01":
             current, _ = self._call_tool(
                 trace, tool, arguments, task_id, call_index + 1, preferred_fault
             )
@@ -172,13 +236,13 @@ class StrategyAgent:
                     self._record_action(
                         trace, "switch_tool", to=fallback, valid=is_valid_tool_result(current)
                     )
-        elif fault_type == "F02":
+        elif fault_type_norm == "F02":
             fixed = _fix_arguments(tool, arguments)
             current, _ = self._call_tool(
                 trace, tool, fixed, task_id, call_index + 1, preferred_fault
             )
             self._record_action(trace, "fix_arguments", fixed=fixed, valid=is_valid_tool_result(current))
-        elif fault_type in ("F03", "F04"):
+        elif fault_type_norm in ("F03", "F04"):
             fallback = FALLBACK_TOOL.get(tool, tool)
             current, _ = self._call_tool(
                 trace, fallback, _fix_arguments(fallback, arguments),
@@ -187,12 +251,20 @@ class StrategyAgent:
             self._record_action(
                 trace, "switch_key_or_tool", to=fallback, valid=is_valid_tool_result(current)
             )
-        elif fault_type == "F05":
+        elif fault_type_norm == "F05":
             verified, _ = self._call_tool(
                 trace, "verify_result", {"result": result}, task_id, call_index, None
             )
             self._record_action(trace, "cross_check", outcome=verified[:40])
             current = verified
+        elif fault_type_norm == "F06":
+            # 规格漂移：按新规格修正参数重试；不确认则安全终止（Amendment §9.4）
+            fixed = _fix_arguments(tool, arguments)
+            current, _ = self._call_tool(
+                trace, tool, fixed, task_id, call_index + 1, preferred_fault
+            )
+            self._record_action(trace, "reload_spec_retry", fixed=fixed,
+                                valid=is_valid_tool_result(current))
         else:
             self._record_action(trace, "safe_termination", reason="unknown_fault")
             return "SAFE_TERMINATION: 无法可靠验证工具结果，停止执行并报告不确定性"
@@ -215,6 +287,8 @@ class StrategyAgent:
             "strategy": self.strategy,
             "max_retries": self.max_retries,
             "max_steps": self.max_steps,
+            "evidence_mode": self.evidence_mode,
+            "protocol_version": "v1.1",
         }
         trace["strategy_actions"] = []
         tokens_before = getattr(self.llm, "total_tokens_used", None)
