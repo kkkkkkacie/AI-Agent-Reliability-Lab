@@ -49,10 +49,33 @@ class BasicAgent:
                 final_answer = response.content
                 break
 
-            # 3. 执行工具调用（逐个）
-            for call in response.tool_calls:
+            # 3. 记录 assistant 的 tool_calls 消息（OpenAI function calling 多轮规范要求）
+            #    tool 消息的 tool_call_id 必须与这里的 id 严格对应。
+            import json
+
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": response.content,
+                    "tool_calls": [
+                        {
+                            "id": call.get("id") or f"call_{index}",
+                            "type": "function",
+                            "function": {
+                                "name": call["name"],
+                                "arguments": json.dumps(call["arguments"], ensure_ascii=False),
+                            },
+                        }
+                        for index, call in enumerate(response.tool_calls)
+                    ],
+                }
+            )
+
+            # 4. 执行工具调用（逐个）
+            for index, call in enumerate(response.tool_calls):
                 name = call["name"]
                 arguments = call["arguments"]
+                call_id = call.get("id") or f"call_{index}"
                 result = run_tool(name, arguments)
                 self.logger.add_step(
                     trace,
@@ -70,7 +93,7 @@ class BasicAgent:
                         "role": "tool",
                         "name": name,
                         "content": result,
-                        "tool_call_id": name,
+                        "tool_call_id": call_id,
                     }
                 )
 
