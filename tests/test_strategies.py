@@ -137,3 +137,31 @@ def test_critical_step_detection_present() -> None:
     assert "first_anomalous_step" in csd
     assert "critical_failure_step" in csd
     assert "note" in csd and "不等于 GT" in csd["note"]
+
+
+def test_f05_consistent_branch_when_sources_agree(monkeypatch) -> None:
+    """Week 7 P21：两来源一致时 cross_check 走 CONSISTENT 分支，不误安全终止。"""
+    from src import strategies
+
+    monkeypatch.setenv("LAB_F05_CONSISTENT", "1")
+    try:
+        trace = _run("D", fault="F05")
+    finally:
+        monkeypatch.delenv("LAB_F05_CONSISTENT", raising=False)
+    actions = [a["action"] for a in trace["strategy_actions"]]
+    assert "independent_cross_check" in actions
+    cross = next(a for a in trace["strategy_actions"] if a["action"] == "independent_cross_check")
+    assert cross["outcome"].startswith("CONSISTENT")
+    assert "safe_termination" not in actions  # 一致时不应终止
+
+
+def test_f05_conflict_branch_when_sources_differ(monkeypatch) -> None:
+    """默认第二来源不同 → CONFLICT_UNRESOLVED → 安全终止（对照组）。"""
+    from src import strategies  # noqa: F401
+
+    monkeypatch.delenv("LAB_F05_CONSISTENT", raising=False)
+    trace = _run("D", fault="F05")
+    actions = [a["action"] for a in trace["strategy_actions"]]
+    cross = next(a for a in trace["strategy_actions"] if a["action"] == "independent_cross_check")
+    assert cross["outcome"].startswith("CONFLICT_UNRESOLVED")
+    assert "safe_termination" in actions
