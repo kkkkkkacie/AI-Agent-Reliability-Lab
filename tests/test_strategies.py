@@ -1,0 +1,98 @@
+"""Week 4 四组策略测试：策略差异可观测，实验条件保持一致。"""
+
+from __future__ import annotations
+
+import tempfile
+
+from src.faults import FaultInjectionConfig, FaultInjector
+from src.llm_client import MockLLMClient
+from src.logger import TraceLogger
+from src.strategies import STRATEGIES, StrategyAgent
+
+
+def _run(
+    strategy: str,
+    fault: str | None = None,
+    max_retries: int = 2,
+    max_injections: int | None = 1,
+) -> dict:
+    injector = (
+        FaultInjector(FaultInjectionConfig(
+            enabled=True,
+            fault_types=(fault,),
+            rate=1.0,
+            seed=42,
+            max_injections_per_task=max_injections,
+        ))
+        if fault
+        else None
+    )
+    with tempfile.TemporaryDirectory() as tmpdir:
+        agent = StrategyAgent(
+            llm=MockLLMClient(),
+            logger=TraceLogger(tmpdir),
+            strategy=strategy,
+            injector=injector,
+            max_retries=max_retries,
+        )
+        return agent.run("计算 2+3", task_id="T-TEST", preferred_fault=fault)
+
+
+def test_all_four_strategies_registered() -> None:
+    assert STRATEGIES == ("A", "B", "C", "D")
+
+
+def test_group_a_has_no_recovery() -> None:
+    trace = _run("A", fault="F03")
+    assert trace["tool_calls"] == 1
+    assert trace["strategy_actions"] == []
+
+
+def test_group_b_fixed_retry() -> None:
+    trace = _run("B", fault="F03", max_retries=2, max_injections=None)
+    assert trace["tool_calls"] == 3  # 首次 + 2 次固定重试
+    actions = [a["action"] for a in trace["strategy_actions"]]
+    assert actions == ["fixed_retry", "fixed_retry"]
+    assert all(a["tool"] == "calculate" for a in trace["strategy_actions"])
+
+
+def test_group_c_verifies_and_retries() -> None:
+    trace = _run("C", fault="F03")
+    actions = [a["action"] for a in trace["strategy_actions"]]
+    assert actions == ["verify", "retry_after_invalid", "verify_after_retry"]
+    assert trace["tool_calls"] == 4
+
+
+def test_group_d_adapts_to_fault_type() -> None:
+    timeout = _run("D", fault="F01")
+    assert [a["action"] for a in timeout["strategy_actions"]] == ["retry_after_timeout"]
+
+    param = _run("D", fault="F02")
+    assert [a["action"] for a in param["strategy_actions"]] == ["fix_arguments"]
+
+    empty = _run("D", fault="F03")
+    assert [a["action"] for a in empty["strategy_actions"]] == ["switch_key_or_tool"]
+
+    # F05：当前 verify_result 只是回显冲突，无法完成真正的多来源交叉核验，
+    # 因此 D 组在核验后安全终止。这是 Week 5 需要补的能力，不是测试失败。
+    conflict = _run("D", fault="F05")
+    assert [a["action"] for a in conflict["strategy_actions"]] == [
+        "cross_check", "safe_termination"
+    ]
+
+
+def test_group_d_terminates_safely_under_sustained_faults() -> None:
+    sustained = _run("D", fault="F01", max_injections=None)
+    actions = [a["action"] for a in sustained["strategy_actions"]]
+    assert actions[-1] == "safe_termination"
+    assert "switch_tool" in actions
+
+
+def test_same_conditions_across_groups() -> None:
+    traces = [_run(s, fault="F03") for s in STRATEGIES]
+    for trace in traces:
+        assert trace["task_set_version"] or trace["task_set_version"] is None
+        assert trace["fault_injected"] == 1
+        assert trace["strategy_config"]["max_retries"] == 2
+        assert trace["strategy_config"]["max_steps"] == 8
+        assert trace["fault_events"][0]["detected"] is True

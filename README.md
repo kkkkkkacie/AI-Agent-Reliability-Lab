@@ -36,9 +36,15 @@ python run_tasks.py --strategy baseline --mode mock --limit 20
 python run_tasks.py --strategy react --mode live --model glm-5.3-flash --ids T01 T05 T17
 
 # Week 3：注入全部故障（固定 seed，可复现）
-python run_tasks.py --strategy baseline --fault all --fault-rate 1.0 --seed 42 --limit 20
+python run_tasks.py --strategy A --fault all --fault-rate 1.0 --seed 42 --limit 20
 
-# Week 3：只注入 F03，指定任务
+# Week 4：四组对照（单次故障，条件完全一致）
+python run_tasks.py --strategy A --fault all --max-injections 1 --seed 42 --limit 20
+python run_tasks.py --strategy B --fault all --max-injections 1 --seed 42 --limit 20
+python run_tasks.py --strategy C --fault all --max-injections 1 --seed 42 --limit 20
+python run_tasks.py --strategy D --fault all --max-injections 1 --seed 42 --limit 20
+
+# 只注入 F03，指定任务
 python run_tasks.py --strategy react --fault F03 --fault-rate 1.0 --seed 42 --ids T03 T08
 ```
 
@@ -48,13 +54,15 @@ python run_tasks.py --strategy react --fault F03 --fault-rate 1.0 --seed 42 --id
 
 | 参数 | 取值 | 说明 |
 |---|---|---|
-| `--strategy` | `baseline` / `react` | A 组基线 / ReAct 执行器 |
+| `--strategy` | `A` / `B` / `C` / `D` | 四组实验策略；`baseline` = 旧 A 组别名，`react` = Week 2 执行器 |
 | `--mode` | `mock` / `live` | 覆盖 `.env` 中的 `AGENT_MODE` |
 | `--model` | 模型名 | 覆盖 `OPENAI_MODEL`；需代理支持 function calling |
 | `--limit` | 整数 | 从任务集前 N 个任务运行 |
 | `--ids` | T01 T02 … | 指定任务 ID，优先级高于 `--limit` |
 | `--fault` | `all` / `F01`–`F05` / 不传 | 故障计划 / 单一故障 / 无故障基线 |
 | `--fault-rate` | 0.0–1.0 | 每次可注入调用的注入概率（实验变量） |
+| `--max-injections` | 整数 | 每任务最多注入几次；`1` = 单次故障测恢复，不传 = 持续故障测安全终止 |
+| `--max-retries` | 整数 | B 组固定重试上限，默认 2 |
 | `--seed` | 整数 | 确定性注入种子，默认 42 |
 
 **注入比例不是真实世界故障率**，只是受控实验条件。
@@ -75,12 +83,17 @@ code/
 │   ├── agent.py            # BasicAgent（A 组基线）/ ReActAgent
 │   ├── tools.py            # 5 个确定性模拟工具
 │   ├── faults.py           # F01–F05 确定性故障注入（Week 3）
+│   ├── observability.py    # 规则检测器 + 恢复行为观察（评估标签）
+│   ├── strategies.py       # A/B/C/D 四组策略（Week 4）
 │   ├── tasks.py            # w3-v1 任务集 + 判定标准 + fault_condition
-│   └── logger.py           # JSONL 轨迹；含故障与提交字段
+│   └── logger.py           # JSONL 轨迹；含故障、检测、token 与提交字段
 ├── tests/
 │   ├── test_tools.py       # 工具层 / 任务集 / 判定标准
 │   ├── test_agent.py       # 端到端
 │   ├── test_faults.py      # 故障注入层
+│   ├── test_observability.py  # 检测与恢复观察
+│   ├── test_strategies.py  # 四组策略
+│   ├── test_token_usage.py # token 统计
 │   └── probe_models.py     # 单进程单请求模型探针
 └── logs/                   # 运行时工作目录（*.jsonl 被 .gitignore 排除）
     ├── traces.jsonl        # 逐步轨迹
@@ -126,5 +139,6 @@ python analyze_traces.py --strategy react --last 20
 
 ---
 
-**对应实验日志：** `../03-Experiment-Log/2026-12-08-Week-03-进展记录.md`
+**对应实验日志：** `../03-Experiment-Log/2026-12-08-Week-04-进展记录.md`
+**指标定义：** `../03-Experiment-Log/metric-definitions-v1.md`
 **更新日期：** 2026-12-08

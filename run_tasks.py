@@ -30,6 +30,7 @@ from src.agent import BasicAgent, ReActAgent
 from src.faults import FAULT_TYPES, FaultInjectionConfig, FaultInjector
 from src.llm_client import build_client
 from src.logger import TraceLogger
+from src.strategies import STRATEGIES, StrategyAgent
 from src.tasks import TASK_SET_VERSION, TASKS, check_success, is_valid_tool_result
 
 
@@ -66,7 +67,11 @@ def current_commit() -> str | None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="运行固定任务集并统计成功率")
-    parser.add_argument("--strategy", choices=["baseline", "react"], default="baseline")
+    parser.add_argument(
+        "--strategy", choices=[*STRATEGIES, "baseline", "react"], default="A",
+        help="A/B/C/D 四组策略；baseline=旧 A 组别名，react=Week 2 执行器",
+    )
+    parser.add_argument("--max-retries", type=int, default=2, help="B 组固定重试上限（默认 2）")
     parser.add_argument("--mode", choices=["live", "mock"], default=None)
     parser.add_argument("--model", default=None)
     parser.add_argument("--limit", type=int, default=20)
@@ -104,8 +109,16 @@ def main() -> None:
 
     llm = build_client(model=args.model)
     logger = TraceLogger(Path(__file__).parent / "logs")
-    if args.strategy == "react":
-        agent: Any = ReActAgent(llm=llm, logger=logger, injector=injector)
+    if args.strategy in STRATEGIES:
+        agent: Any = StrategyAgent(
+            llm=llm,
+            logger=logger,
+            strategy=args.strategy,
+            injector=injector,
+            max_retries=args.max_retries,
+        )
+    elif args.strategy == "react":
+        agent = ReActAgent(llm=llm, logger=logger, injector=injector)
     else:
         agent = BasicAgent(llm=llm, logger=logger, injector=injector)
 
@@ -144,6 +157,9 @@ def main() -> None:
             "task_id": task.task_id,
             "category": task.category,
             "strategy": args.strategy,
+            "agent_strategy": trace.get("agent_strategy"),
+            "strategy_config": trace.get("strategy_config"),
+            "strategy_actions": trace.get("strategy_actions", []),
             "mode": llm.mode,
             "model": getattr(llm, "model", "mock"),
             "task_set_version": TASK_SET_VERSION,
