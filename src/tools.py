@@ -125,6 +125,28 @@ def verify_result(result: str, expected: str = "") -> str:
     return f"VALID: {text}"
 
 
+def cross_check_sources(primary: str, secondary: str) -> str:
+    """Week 6（P14）：对两个独立来源的结果做交叉核验，替代 F05 的回显冲突。
+
+    确定性与保守：
+    - 两来源都有效且文本一致 → CONSISTENT（可采纳）；
+    - 两来源都有效但不一致 → CONFLICT_UNRESOLVED（保留冲突，安全终止）；
+    - 任一来源无效 → UNVERIFIABLE（不能判定，安全终止）。
+    本工具不选择「更可信」的来源，也不伪造共识——这是 F05 的研究要点。
+    """
+
+    def _valid(text: str) -> bool:
+        t = str(text or "").strip()
+        return bool(t) and not t.startswith(("ERROR:", "INVALID:", "CONFLICT"))
+
+    a, b = str(primary or "").strip(), str(secondary or "").strip()
+    if not _valid(a) or not _valid(b):
+        return "UNVERIFIABLE: 至少一个来源结果无效，无法交叉核验"
+    if a == b:
+        return f"CONSISTENT: 两个独立来源一致 → {a}"
+    return f"CONFLICT_UNRESOLVED: 来源不一致（A={a} | B={b}），保留冲突"
+
+
 def self_check(result: str) -> str:
     """LLM 自我检查（C′ 组用，Amendment §6.2）——与确定性验证器的对照。
 
@@ -149,6 +171,7 @@ TOOL_REGISTRY: dict[str, Callable[..., Any]] = {
     "query_api": query_api,
     "verify_result": verify_result,
     "self_check": self_check,
+    "cross_check_sources": cross_check_sources,
 }
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
@@ -229,6 +252,21 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "result": {"type": "string", "description": "待自我检查的结果文本"},
                 },
                 "required": ["result"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "cross_check_sources",
+            "description": "交叉核验两个独立来源结果是否一致（F05 多来源冲突用）。",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "primary": {"type": "string", "description": "来源 A 的结果文本"},
+                    "secondary": {"type": "string", "description": "来源 B 的结果文本"},
+                },
+                "required": ["primary", "secondary"],
             },
         },
     },
