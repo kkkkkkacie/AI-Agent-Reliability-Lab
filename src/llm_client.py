@@ -114,10 +114,17 @@ class MockLLMClient(BaseLLMClient):
 class LiveLLMClient(BaseLLMClient):
     """调用真实 OpenAI 兼容 API，使用 function calling。"""
 
-    def __init__(self, api_key: str, base_url: str | None, model: str) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str | None,
+        model: str,
+        max_retries: int = 3,
+    ) -> None:
         from openai import OpenAI
 
         self._model = model
+        self._max_retries = max_retries
         self._client = OpenAI(api_key=api_key, base_url=base_url or None)
 
     @property
@@ -125,12 +132,46 @@ class LiveLLMClient(BaseLLMClient):
         return "live"
 
     def chat(self, messages: list[dict[str, Any]]) -> LLMResponse:
-        response = self._client.chat.completions.create(
-            model=self._model,
-            messages=messages,  # type: ignore[arg-type]
-            tools=TOOL_SCHEMAS,  # type: ignore[arg-type]
-            tool_choice="auto",
-        )
+        """调用 API，失败时重试。
+
+        真实中转代理（如 LiteLLM）对 function calling 请求偶发 404，
+        重试可提高稳定性。这是工程容错，Week 3 将研究更系统的故障恢复。
+        """
+        import time
+
+        from openai import APIError
+
+        last_error: Exception | None = None
+        response = None
+        for attempt in range(self._max_retries):
+            try:
+                response = self._client.chat.completions.create(
+                    model=self._model,
+                    messages=messages,  # type: ignore[arg-type]
+                    tools=TOOL_SCHEMAS,  # type: ignore[arg-type]
+                    tool_choice="auto",
+                    timeout=60,
+                )
+                break
+            except APIError as exc:
+                last_error = exc
+                if attempt < self._max_retries - 1:
+                    # 退避：中转代理会在多个下游模型实例间轮询，
+                    # 立即重试易连续命中不支持 tools 的实例，等待后路由可能变化
+                    time.sleep(2 * (attempt + 1))
+
+        if response is None:
+            # 降级策略：tools 调用持续失败时，退化为不带 tools 的普通调用。
+            # 这保证 Agent 仍能产出答案（而非整体失败），但不会调用工具。
+            # Week 3+ 会把这类降级纳入正式的故障恢复实验。
+            assert last_error is not None
+            print(f"[警告] 工具调用连续 {self._max_retries} 次失败，降级为无工具模式：{last_error}")
+            response = self._client.chat.completions.create(
+                model=self._model,
+                messages=messages,  # type: ignore[arg-type]
+                timeout=60,
+            )
+
         message = response.choices[0].message
         tool_calls: list[dict[str, Any]] = []
         if message.tool_calls:
