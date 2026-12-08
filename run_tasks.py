@@ -115,6 +115,10 @@ def main() -> None:
         "--max-injections", type=int, default=None,
         help="每个任务最多注入几次（1=单次故障测恢复；不传=持续注入测安全终止）",
     )
+    parser.add_argument(
+        "--run-tag", default=None,
+        help="Week 7：可复现运行标签（如 D_rep1），写入结果文件名，便于配对重复汇总",
+    )
     args = parser.parse_args()
 
     load_env()
@@ -163,8 +167,10 @@ def main() -> None:
     # 加毫秒后缀，避免同一秒内重复运行覆盖上一份结果。
     timestamp = f"{time.strftime('%Y-%m-%d_%H%M%S')}-{int(time.time() * 1000) % 1000:03d}"
     fault_tag = args.fault or "nofault"
+    tag_suffix = f"_{args.run_tag}" if args.run_tag else ""
     result_path = (
-        Path(__file__).parent / "logs" / f"results_{args.strategy}_{fault_tag}_{timestamp}.jsonl"
+        Path(__file__).parent / "logs"
+        / f"results_{args.strategy}_{fault_tag}{tag_suffix}_{timestamp}.jsonl"
     )
 
     print(f"任务集版本：{TASK_SET_VERSION} | 策略：{args.strategy} | 模式：{llm.mode} | "
@@ -201,6 +207,7 @@ def main() -> None:
             "model": getattr(llm, "model", "mock"),
             "task_set_version": TASK_SET_VERSION,
             "commit_hash": commit,
+            "run_tag": args.run_tag,
             "fault_config": fault_config.to_dict(),
             "fault_condition": task.fault_condition,
             "fault_injected": trace["fault_injected"],
