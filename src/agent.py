@@ -99,3 +99,109 @@ class BasicAgent:
 
         self.logger.finalize(trace, final_answer)
         return trace
+
+
+REACT_SYSTEM_PROMPT = """你是一个 ReAct 智能体，按「思考—行动—观察」循环工作。
+每一轮请先用一句话写下 Thought（分析现状、规划下一步），然后通过工具调用（Action）执行。
+工具的返回结果会作为 Observation 反馈给你。重复这个循环，直到可以给出完整答案。
+可以调用的工具：search_data / calculate / read_file / query_api / verify_result。
+当你能直接回答时，不要再调用工具，直接输出最终答案，并简要说明依据。"""
+
+
+class ReActAgent:
+    """ReAct 风格执行器：显式记录 Thought / Action / Observation。
+
+    与 BasicAgent 的区别：
+    - 加入 system prompt 引导显式推理；
+    - 轨迹中每一轮都记录 thought、action、observation 三类步骤；
+    - 保留完整消息序列，便于后续做失败归因（Week 5 主题）。
+
+    这是 Week 2 的学习实现，不是最终 D 组策略（Week 4 才会实现诊断与恢复）。
+    """
+
+    def __init__(
+        self,
+        llm: BaseLLMClient,
+        logger: TraceLogger,
+        max_steps: int = 8,
+    ) -> None:
+        self.llm = llm
+        self.logger = logger
+        self.max_steps = max_steps
+
+    def run(self, task: str) -> dict[str, Any]:
+        """执行任务，返回包含 ReAct 轨迹的记录。"""
+        import json
+
+        trace = self.logger.new_trace(task, self.llm.mode)
+        trace["agent_strategy"] = "react"
+
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": REACT_SYSTEM_PROMPT},
+            {"role": "user", "content": task},
+        ]
+        final_answer = "（未产生最终答案）"
+
+        for step_index in range(1, self.max_steps + 1):
+            response: LLMResponse = self.llm.chat(messages)
+
+            # Thought：模型的自然语言推理
+            thought = response.content or ""
+            self.logger.add_step(
+                trace,
+                {"type": "thought", "step": step_index, "content": thought},
+            )
+
+            # 无工具调用 = 任务完成
+            if not response.has_tool_calls:
+                final_answer = thought
+                break
+
+            # Action：把 assistant 的 tool_calls 写回消息序列（OpenAI 规范要求）
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": thought,
+                    "tool_calls": [
+                        {
+                            "id": call.get("id") or f"call_{index}",
+                            "type": "function",
+                            "function": {
+                                "name": call["name"],
+                                "arguments": json.dumps(call["arguments"], ensure_ascii=False),
+                            },
+                        }
+                        for index, call in enumerate(response.tool_calls)
+                    ],
+                }
+            )
+
+            # Observation：执行工具并记录
+            for index, call in enumerate(response.tool_calls):
+                name = call["name"]
+                call_id = call.get("id") or f"call_{index}"
+                result = run_tool(name, call["arguments"])
+                self.logger.add_step(
+                    trace,
+                    {
+                        "type": "observation",
+                        "step": step_index,
+                        "action": name,
+                        "arguments": call["arguments"],
+                        "result": result,
+                        "timestamp": time.time(),
+                    },
+                )
+                messages.append(
+                    {
+                        "role": "tool",
+                        "name": name,
+                        "content": result,
+                        "tool_call_id": call_id,
+                    }
+                )
+        else:
+            final_answer = f"（达到最大步数 {self.max_steps}，未产生最终答案）"
+
+        self.logger.finalize(trace, final_answer)
+        return trace
