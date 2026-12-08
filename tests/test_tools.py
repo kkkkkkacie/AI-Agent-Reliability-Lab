@@ -8,7 +8,8 @@ try:
 except ImportError:
     pytest = None  # 允许不装 pytest 时用标准库直接运行本文件
 
-from src.tools import calculate, run_tool, search_data
+from src.tasks import TASK_SET_VERSION, TASKS, check_success, get_task
+from src.tools import calculate, query_api, read_file, run_tool, search_data, verify_result
 
 
 def test_search_data_hit() -> None:
@@ -40,19 +41,59 @@ def test_run_tool_dispatch() -> None:
     assert run_tool("calculate", {"expression": "10*2"}) == "20"
 
 
+def test_read_file_hit_and_miss() -> None:
+    assert "ReAct" in read_file("notes/react.txt")
+    assert "ERROR" in read_file("not/exist.txt")
+
+
+def test_query_api_hit_and_miss() -> None:
+    assert "26" in query_api("weather")
+    assert "ERROR" in query_api("unknown_endpoint")
+
+
+def test_verify_result() -> None:
+    assert "VALID" in verify_result("晴，26 摄氏度", "26")
+    assert "INVALID" in verify_result("", "26")
+    assert "INVALID" in verify_result("ERROR: 除零错误")
+
+
+def test_task_set_integrity() -> None:
+    assert TASK_SET_VERSION == "w2-v1"
+    assert len(TASKS) == 20
+    assert len({task.task_id for task in TASKS}) == 20
+    assert get_task("T09").task_id == "T09"
+    for task in TASKS:
+        assert task.success_criteria, f"{task.task_id} 缺少判定标准"
+        assert task.available_tools, f"{task.task_id} 缺少可用工具"
+
+
+def test_check_success() -> None:
+    task = get_task("T09")  # 判定标准：答案含 67
+    assert check_success(task, "答案是 67", ["calculate"])["success"] is True
+    assert check_success(task, "答案是 60", ["calculate"])["success"] is False
+    with_tool = get_task("T01")  # 判定标准：答案含 ReAct + 调用过 search_data
+    assert check_success(with_tool, "ReAct 是推理与行动结合", ["search_data"])["success"] is True
+    assert check_success(with_tool, "ReAct 是推理与行动结合", [])["success"] is False
+
+
 if __name__ == "__main__":
+    tests = [
+        test_search_data_hit,
+        test_search_data_miss,
+        test_calculate_basic,
+        test_calculate_division_by_zero,
+        test_calculate_rejects_injection,
+        test_run_tool_unknown,
+        test_run_tool_dispatch,
+        test_read_file_hit_and_miss,
+        test_query_api_hit_and_miss,
+        test_verify_result,
+        test_task_set_integrity,
+        test_check_success,
+    ]
     if pytest is not None:
         pytest.main([__file__, "-v"])
     else:
-        tests = [
-            test_search_data_hit,
-            test_search_data_miss,
-            test_calculate_basic,
-            test_calculate_division_by_zero,
-            test_calculate_rejects_injection,
-            test_run_tool_unknown,
-            test_run_tool_dispatch,
-        ]
         for test in tests:
             test()
         print(f"test_tools.py: 全部 {len(tests)} 项测试通过（标准库模式）")
