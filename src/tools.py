@@ -31,6 +31,9 @@ MOCK_DATA: dict[str, str] = {
 
 VIRTUAL_FILES: dict[str, str] = {
     "notes/react.txt": "ReAct = Reasoning + Acting。 Thought 规划、Action 交互、Observation 反馈。",
+    # Week 7 P21：F05「可一致」案例的第二来源。内容与 paper_status API 逐字相同，
+    # 用于验证 cross_check_sources 的 CONSISTENT 分支（默认 F05 仍用 react.txt → 冲突）。
+    "notes/paper_status.txt": "ReAct: ICLR 2023；Reflexion: NeurIPS 2023",
     "notes/faults.txt": "F01 Timeout, F02 Parameter Error, F03 Empty/F03a Legitimate Empty/F03b Abnormal Missing, F04 Format Error, F05 Source Conflict, F06 Specification Drift.",
     "data/experiment.json": '{"tasks": 20, "strategies": ["A", "B", "C", "Cprime", "D", "Dprime"], "seed": 42}',
     "data/metrics.txt": "成功率 = 成功任务数 / 总任务数；恢复率 = 成功恢复数 / 故障数。",
