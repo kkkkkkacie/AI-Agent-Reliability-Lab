@@ -74,12 +74,13 @@ def test_group_d_adapts_to_fault_type() -> None:
     empty = _run("D", fault="F03")
     assert [a["action"] for a in empty["strategy_actions"]] == ["switch_key_or_tool"]
 
-    # F05：当前 verify_result 只是回显冲突，无法完成真正的多来源交叉核验，
-    # 因此 D 组在核验后安全终止。这是 Week 5 需要补的能力，不是测试失败。
+    # Week 6（P14）：F05 改为真正的多来源交叉核验（query_api + read_file +
+    # cross_check_sources）。模拟来源不一致 → CONFLICT_UNRESOLVED → 安全终止。
     conflict = _run("D", fault="F05")
-    assert [a["action"] for a in conflict["strategy_actions"]] == [
-        "cross_check", "safe_termination"
-    ]
+    actions = [a["action"] for a in conflict["strategy_actions"]]
+    assert actions[0] == "independent_cross_check"
+    assert actions[-1] == "safe_termination"
+    assert conflict["strategy_actions"][0]["outcome"].startswith("CONFLICT_UNRESOLVED")
 
 
 def test_group_d_terminates_safely_under_sustained_faults() -> None:
