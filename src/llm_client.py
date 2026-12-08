@@ -112,7 +112,14 @@ class MockLLMClient(BaseLLMClient):
 
 
 class LiveLLMClient(BaseLLMClient):
-    """调用真实 OpenAI 兼容 API，使用 function calling。"""
+    """调用真实 OpenAI 兼容 API，使用 function calling。
+
+    重要（2026-12-08 实测发现）：本机 LiteLLM 中转代理对 **同一 client 对象的
+    第二次及后续请求** 一律返回 404（body 为 {'detail': 'Not Found'}），
+    而每次新建 client 则连续请求全部成功。这是底层 HTTP 连接复用问题，
+    不是模型不支持工具调用。因此本类不复用 client 实例：
+    每次请求都新建 client，调用结束后立即关闭。
+    """
 
     def __init__(
         self,
@@ -121,21 +128,40 @@ class LiveLLMClient(BaseLLMClient):
         model: str,
         max_retries: int = 3,
     ) -> None:
-        from openai import OpenAI
-
+        self._api_key = api_key
+        self._base_url = base_url
         self._model = model
         self._max_retries = max_retries
-        self._client = OpenAI(api_key=api_key, base_url=base_url or None)
 
     @property
     def mode(self) -> str:
         return "live"
 
-    def chat(self, messages: list[dict[str, Any]]) -> LLMResponse:
-        """调用 API，失败时重试。
+    @property
+    def model(self) -> str:
+        return self._model
 
-        真实中转代理（如 LiteLLM）对 function calling 请求偶发 404，
-        重试可提高稳定性。这是工程容错，Week 3 将研究更系统的故障恢复。
+    def _new_client(self) -> Any:
+        """每次请求创建全新 client，避免命中代理的连接复用缺陷。"""
+        from openai import OpenAI
+
+        return OpenAI(api_key=self._api_key, base_url=self._base_url or None)
+
+    def _request(self, client: Any, messages: list[dict[str, Any]], with_tools: bool) -> Any:
+        kwargs: dict[str, Any] = {
+            "model": self._model,
+            "messages": messages,  # type: ignore[arg-type]
+            "timeout": 60,
+        }
+        if with_tools:
+            kwargs["tools"] = TOOL_SCHEMAS  # type: ignore[arg-type]
+            kwargs["tool_choice"] = "auto"
+        return client.chat.completions.create(**kwargs)
+
+    def chat(self, messages: list[dict[str, Any]]) -> LLMResponse:
+        """调用 API；工具调用失败时重试，最终降级为无工具调用。
+
+        降级仅在模型确实不支持 function calling 时触发（如 deepseek-v4.1-flash）。
         """
         import time
 
@@ -144,33 +170,26 @@ class LiveLLMClient(BaseLLMClient):
         last_error: Exception | None = None
         response = None
         for attempt in range(self._max_retries):
+            client = self._new_client()
             try:
-                response = self._client.chat.completions.create(
-                    model=self._model,
-                    messages=messages,  # type: ignore[arg-type]
-                    tools=TOOL_SCHEMAS,  # type: ignore[arg-type]
-                    tool_choice="auto",
-                    timeout=60,
-                )
+                response = self._request(client, messages, with_tools=True)
                 break
             except APIError as exc:
                 last_error = exc
                 if attempt < self._max_retries - 1:
-                    # 退避：中转代理会在多个下游模型实例间轮询，
-                    # 立即重试易连续命中不支持 tools 的实例，等待后路由可能变化
-                    time.sleep(2 * (attempt + 1))
+                    time.sleep(1 * (attempt + 1))
+            finally:
+                client.close()
 
         if response is None:
-            # 降级策略：tools 调用持续失败时，退化为不带 tools 的普通调用。
-            # 这保证 Agent 仍能产出答案（而非整体失败），但不会调用工具。
-            # Week 3+ 会把这类降级纳入正式的故障恢复实验。
+            # 降级：模型确实不支持 tools 时，保证 Agent 仍能产出答案。
             assert last_error is not None
             print(f"[警告] 工具调用连续 {self._max_retries} 次失败，降级为无工具模式：{last_error}")
-            response = self._client.chat.completions.create(
-                model=self._model,
-                messages=messages,  # type: ignore[arg-type]
-                timeout=60,
-            )
+            client = self._new_client()
+            try:
+                response = self._request(client, messages, with_tools=False)
+            finally:
+                client.close()
 
         message = response.choices[0].message
         tool_calls: list[dict[str, Any]] = []
@@ -182,13 +201,17 @@ class LiveLLMClient(BaseLLMClient):
                     {
                         "name": call.function.name,
                         "arguments": json.loads(call.function.arguments),
+                        "id": call.id,
                     }
                 )
         return LLMResponse(content=message.content or "", tool_calls=tool_calls)
 
 
-def build_client() -> BaseLLMClient:
-    """按环境变量构造客户端。未配置 Key 时自动降级为 mock。"""
+def build_client(model: str | None = None) -> BaseLLMClient:
+    """按环境变量构造客户端。未配置 Key 时自动降级为 mock。
+
+    model 参数优先于环境变量，便于命令行快速切换模型做对比实验。
+    """
     mode = os.getenv("AGENT_MODE", "mock").strip().lower()
     api_key = os.getenv("OPENAI_API_KEY", "").strip()
 
@@ -196,7 +219,7 @@ def build_client() -> BaseLLMClient:
         return LiveLLMClient(
             api_key=api_key,
             base_url=os.getenv("OPENAI_BASE_URL", "").strip() or None,
-            model=os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip(),
+            model=(model or os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()),
         )
 
     if mode == "live":
