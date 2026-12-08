@@ -12,7 +12,7 @@ __pycache__/
 .pytest_cache/
 
 # 实验日志（原始数据较大，按需决定是否纳入版本管理）
-logs/*.jsonl
+logs/
 
 # IDE
 .vscode/

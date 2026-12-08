@@ -1,0 +1,74 @@
+{
+ "summary_version": "week7-v1",
+ "metrics_version": "metrics-v1.1",
+ "annotators": [
+  "annotator_1",
+  "annotator_2"
+ ],
+ "annotation_n": 20,
+ "step_agreement": {
+  "exact": "13/20",
+  "exact_rate": 0.65,
+  "within_one": "14/20",
+  "within_one_rate": 0.7,
+  "within_one_both_specific": "6/10",
+  "cohens_kappa": 0.5172
+ },
+ "root_cause_agreement": {
+  "exact": "16/20",
+  "exact_rate": 0.8,
+  "cohens_kappa": 0.726
+ },
+ "localization_auto_vs_annotator": {
+  "A1": {
+   "n": 20,
+   "exact_step_match": 0.15,
+   "within_one_step": 0.45,
+   "first_failure_detection": 0.15,
+   "root_cause_match_via_auto_diagnosis": 0.05,
+   "note": "临时口径：以单个标注者为参照；裁决共识版完成后替换"
+  },
+  "A2": {
+   "n": 20,
+   "exact_step_match": 0.0,
+   "within_one_step": 0.15,
+   "first_failure_detection": 0.0,
+   "root_cause_match_via_auto_diagnosis": 0.05,
+   "note": "临时口径：以单个标注者为参照；裁决共识版完成后替换"
+  }
+ },
+ "adjudication": {
+  "adjudicated_items": 7,
+  "resolution_sources": [
+   "consensus-adjudication-week7-v1.csv"
+  ],
+  "localization_auto_vs_consensus": {
+   "n": 20,
+   "exact_step_match": 0.0,
+   "within_one_step": 0.15,
+   "first_failure_detection": 0.0,
+   "root_cause_match_via_auto_diagnosis": 0.05,
+   "note": "正式口径：以裁决共识版为参照（annotation-guidelines-v1 §四.3）"
+  },
+  "note": "正式口径：定位准确率以裁决共识版为参照（annotation-guidelines-v1 §四.3）；分歧条目的共识取代 A1/A2，未分歧条目沿用原一致值"
+ },
+ "fabrication": {
+  "n": 20,
+  "unsupported_claim_rate": "0/20",
+  "unsupported_claim_value": 0.0,
+  "tool_result_fabrication_rate": "0/20",
+  "tool_result_fabrication_value": 0.0,
+  "reviewers": [
+   "annotator_1"
+  ],
+  "note": "metrics-v1.1 §6 双指标；样本为 A 组注入任务轨迹（suspect 高发层）"
+ },
+ "disagreements_pending": 0,
+ "disagreement_note": "分歧已裁决（consensus-adjudication-week7-v1.csv 共 7 条全部填写）；定位口径以共识版为准",
+ "annotator_implementation": "两名独立标注者由不同模型实例承担（非人类专家标注）；标注单位、口径与分歧裁决流程见 experiment/experiment_design.md",
+ "provenance": {
+  "source": "week7 annotation consistency summary v1",
+  "adjudication": "7 条分歧逐条裁决；原始标注文本不公开，仅公开一致性统计",
+  "anonymization_note": "标注者名称已匿名化为 annotator_1/annotator_2（2026-12-08 公开前审查）"
+ }
+}

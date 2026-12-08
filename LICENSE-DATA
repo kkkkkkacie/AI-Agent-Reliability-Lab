@@ -1,0 +1,27 @@
+Data, paper and documentation license
+=====================================
+
+Applies to: dataset/  paper/  experiment/  evaluation/*.md  README.md  DISCLOSURE.md
+
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+You are free to:
+  - Share — copy and redistribute the material in any medium or format
+  - Adapt — remix, transform, and build upon the material for any purpose,
+    even commercially
+
+Under the following terms:
+  - Attribution — You must give appropriate credit, provide a link to the
+    license, and indicate if changes were made. You may do so in any reasonable
+    manner, but not in any way that suggests the licensor endorses you or your use.
+  - No additional restrictions — You may not apply legal terms or technological
+    measures that legally restrict others from doing anything the license permits.
+
+Suggested attribution:
+  kkkkkkacie (2026). AI Agent Reliability Lab — Diagnosing and Recovering from
+  Tool Failures in LLM Agents. https://github.com/kkkkkkacie/AI-Agent-Reliability-Lab
+
+Scope note: the data in dataset/ was produced by this project's own simulated
+environment and its own model calls. It contains no third-party restricted data.
+Source code is licensed separately under MIT (see LICENSE).

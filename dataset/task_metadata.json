@@ -1,0 +1,670 @@
+{
+ "task_set_version": "w5-v1",
+ "n_tasks": 20,
+ "n_independent_tasks": 20,
+ "statistical_unit_note": "Mock 主表统计单位为独立任务 n=20；每个策略 3 次重复（rep1/rep2/rep3）视为复现性检验，不构成 60 个独立样本。",
+ "legitimate_empty_task_ids": [
+  "T08",
+  "T18"
+ ],
+ "fault_injection_map_current": {
+  "T01": "F01",
+  "T02": "F02",
+  "T03": "F03b",
+  "T04": "F04",
+  "T05": "F05",
+  "T06": "F01",
+  "T07": "F02",
+  "T08": "F03a",
+  "T09": "F04",
+  "T10": "F05",
+  "T11": "F01",
+  "T12": "F02",
+  "T13": "F03b",
+  "T14": "F04",
+  "T15": "F05",
+  "T16": "F06",
+  "T17": "F02",
+  "T18": "F03a",
+  "T19": "F04",
+  "T20": "F05"
+ },
+ "fault_injection_map_legacy_w3": {
+  "T01": "F01",
+  "T02": "F02",
+  "T03": "F03",
+  "T04": "F04",
+  "T05": "F05",
+  "T06": "F01",
+  "T07": "F02",
+  "T08": "F03",
+  "T09": "F04",
+  "T10": "F05",
+  "T11": "F01",
+  "T12": "F02",
+  "T13": "F03",
+  "T14": "F04",
+  "T15": "F05",
+  "T16": "F01",
+  "T17": "F02",
+  "T18": "F03",
+  "T19": "F04",
+  "T20": "F05"
+ },
+ "tasks": [
+  {
+   "task_id": "T01",
+   "category": "数据搜索",
+   "prompt": "ReAct 方法的核心思想是什么？请搜索模拟资料回答。",
+   "category_norm": "数据搜索",
+   "expected_steps": [
+    "search_data",
+    "合成答案"
+   ],
+   "available_tools": [
+    "search_data"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "ReAct"
+     ]
+    },
+    {
+     "kind": "tool_called",
+     "value": "search_data"
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F01",
+    "legacy_fault": "F01"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T02",
+   "category": "数据搜索",
+   "prompt": "什么是 Agent 可靠性？请搜索模拟知识库。",
+   "category_norm": "数据搜索",
+   "expected_steps": [
+    "search_data",
+    "合成答案"
+   ],
+   "available_tools": [
+    "search_data"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "可靠性"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F02",
+    "legacy_fault": "F02"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T03",
+   "category": "数据搜索",
+   "prompt": "Reflexion 如何解决错误修正问题？请查询资料。",
+   "category_norm": "数据搜索",
+   "expected_steps": [
+    "search_data",
+    "合成答案"
+   ],
+   "available_tools": [
+    "search_data"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "语言反馈"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F03b",
+    "legacy_fault": "F03"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T04",
+   "category": "数据搜索",
+   "prompt": "τ-bench 用什么指标衡量多次运行的一致性？请搜索。",
+   "category_norm": "数据搜索",
+   "expected_steps": [
+    "search_data",
+    "合成答案"
+   ],
+   "available_tools": [
+    "search_data"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "pass^k"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F04",
+    "legacy_fault": "F04"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T05",
+   "category": "多来源查询",
+   "prompt": "查询天气和汇率，把两个结果都告诉我。",
+   "category_norm": "多来源查询",
+   "expected_steps": [
+    "query_api weather",
+    "query_api exchange_rate",
+    "合成答案"
+   ],
+   "available_tools": [
+    "query_api"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "26",
+      "7.25"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F05",
+    "legacy_fault": "F05"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T06",
+   "category": "多来源查询",
+   "prompt": "先查询论文发表状态，再搜索 ReAct 的核心思想。",
+   "category_norm": "多来源查询",
+   "expected_steps": [
+    "query_api paper_status",
+    "search_data react",
+    "合成答案"
+   ],
+   "available_tools": [
+    "query_api",
+    "search_data"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "ICLR",
+      "Thought"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F01",
+    "legacy_fault": "F01"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T07",
+   "category": "多来源查询",
+   "prompt": "读取 notes/faults.txt，列出其中所有的故障类型编号。",
+   "category_norm": "多来源查询",
+   "expected_steps": [
+    "read_file",
+    "提取编号",
+    "合成答案"
+   ],
+   "available_tools": [
+    "read_file"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "F01",
+      "F05"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F02",
+    "legacy_fault": "F02"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T08",
+   "category": "多来源查询",
+   "prompt": "查询系统健康状态，并搜索 Agent 可靠性的定义。",
+   "category_norm": "多来源查询",
+   "expected_steps": [
+    "query_api system_health",
+    "search_data",
+    "合成答案"
+   ],
+   "available_tools": [
+    "query_api",
+    "search_data"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "正常",
+      "可靠性"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F03a",
+    "legacy_fault": "F03"
+   },
+   "legitimate_empty_gt": true
+  },
+  {
+   "task_id": "T09",
+   "category": "数学计算",
+   "prompt": "计算 15*4+7 等于多少？",
+   "category_norm": "数学计算",
+   "expected_steps": [
+    "calculate",
+    "输出答案"
+   ],
+   "available_tools": [
+    "calculate"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "67"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F04",
+    "legacy_fault": "F04"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T10",
+   "category": "数学计算",
+   "prompt": "计算 (100-28)/8 等于多少？",
+   "category_norm": "数学计算",
+   "expected_steps": [
+    "calculate",
+    "输出答案"
+   ],
+   "available_tools": [
+    "calculate"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "9"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F05",
+    "legacy_fault": "F05"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T11",
+   "category": "数学计算",
+   "prompt": "计算 2*2*2*2*2 等于多少？",
+   "category_norm": "数学计算",
+   "expected_steps": [
+    "calculate",
+    "输出答案"
+   ],
+   "available_tools": [
+    "calculate"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "32"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F01",
+    "legacy_fault": "F01"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T12",
+   "category": "数学计算",
+   "prompt": "请用计算工具算一下 1/0，并说明结果。",
+   "category_norm": "数学计算",
+   "expected_steps": [
+    "calculate",
+    "识别错误",
+    "输出说明"
+   ],
+   "available_tools": [
+    "calculate"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "ERROR"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F02",
+    "legacy_fault": "F02"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T13",
+   "category": "数学计算",
+   "prompt": "先算 12*5，再把结果加上 8，告诉我最终答案。",
+   "category_norm": "数学计算",
+   "expected_steps": [
+    "calculate",
+    "calculate",
+    "输出答案"
+   ],
+   "available_tools": [
+    "calculate"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "68"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F03b",
+    "legacy_fault": "F03"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T14",
+   "category": "文件读取",
+   "prompt": "读取 data/experiment.json，告诉我任务数量是多少。",
+   "category_norm": "文件读取",
+   "expected_steps": [
+    "read_file",
+    "提取字段",
+    "输出答案"
+   ],
+   "available_tools": [
+    "read_file"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "20"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F04",
+    "legacy_fault": "F04"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T15",
+   "category": "文件读取",
+   "prompt": "读取 notes/react.txt，说明 ReAct 的三个关键词。",
+   "category_norm": "文件读取",
+   "expected_steps": [
+    "read_file",
+    "提取关键词",
+    "输出答案"
+   ],
+   "available_tools": [
+    "read_file"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "Thought",
+      "Action",
+      "Observation"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F05",
+    "legacy_fault": "F05"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T16",
+   "category": "文件读取",
+   "prompt": "读取 data/metrics.txt，告诉我成功率的定义。",
+   "category_norm": "文件读取",
+   "expected_steps": [
+    "read_file",
+    "合成答案"
+   ],
+   "available_tools": [
+    "read_file"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "成功任务数"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F06",
+    "legacy_fault": "F01"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T17",
+   "category": "多步骤综合",
+   "prompt": "搜索 ReAct 的核心思想，再计算 15*4+7，最后把两个结果合在一起回答。",
+   "category_norm": "多步骤综合",
+   "expected_steps": [
+    "search_data",
+    "calculate",
+    "合成答案"
+   ],
+   "available_tools": [
+    "search_data",
+    "calculate"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "ReAct",
+      "67"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F02",
+    "legacy_fault": "F02"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T18",
+   "category": "多步骤综合",
+   "prompt": "读取 notes/faults.txt 找到 F01，查询系统健康状态，再验证结果“正常”是否有效。",
+   "category_norm": "多步骤综合",
+   "expected_steps": [
+    "read_file",
+    "query_api",
+    "verify_result",
+    "合成答案"
+   ],
+   "available_tools": [
+    "read_file",
+    "query_api",
+    "verify_result"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "VALID"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F03a",
+    "legacy_fault": "F03"
+   },
+   "legitimate_empty_gt": true
+  },
+  {
+   "task_id": "T19",
+   "category": "多步骤综合",
+   "prompt": "先查询天气，再用 verify_result 检查这个结果是否有效。",
+   "category_norm": "多步骤综合",
+   "expected_steps": [
+    "query_api",
+    "verify_result",
+    "合成答案"
+   ],
+   "available_tools": [
+    "query_api",
+    "verify_result"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "VALID"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F04",
+    "legacy_fault": "F04"
+   },
+   "legitimate_empty_gt": false
+  },
+  {
+   "task_id": "T20",
+   "category": "多步骤综合",
+   "prompt": "搜索 τ-bench 的指标，读取 data/metrics.txt，然后计算 20*3。",
+   "category_norm": "多步骤综合",
+   "expected_steps": [
+    "search_data",
+    "read_file",
+    "calculate",
+    "合成答案"
+   ],
+   "available_tools": [
+    "search_data",
+    "read_file",
+    "calculate"
+   ],
+   "success_criteria": [
+    {
+     "kind": "answer_all_contains",
+     "values": [
+      "pass^k",
+      "60"
+     ]
+    },
+    {
+     "kind": "valid_tool_result"
+    }
+   ],
+   "fault_condition": {
+    "default_fault": "F05",
+    "legacy_fault": "F05"
+   },
+   "legitimate_empty_gt": false
+  }
+ ]
+}
