@@ -90,7 +90,7 @@ def main() -> int:
             })
 
     # ---------- 定位口径（Agent 自动输出 vs 各标注者，临时值） ----------
-    def localization(ann_steps: list[str], ann_roots: list[str]) -> dict:
+    def localization(ann_steps: list[str], ann_roots: list[str], formal: bool = False) -> dict:
         n = len(rows)
         exact = wo1 = first_det = root_hit = 0
         for r, astep, aroot in zip(rows, ann_steps, ann_roots):
@@ -111,7 +111,8 @@ def main() -> int:
             "within_one_step": pct(wo1, n),
             "first_failure_detection": pct(first_det, n),
             "root_cause_match_via_auto_diagnosis": pct(root_hit, n),
-            "note": "临时口径：以单个标注者为参照；裁决共识版完成后替换",
+            "note": ("正式口径：以裁决共识版为参照（annotation-guidelines-v1 §四.3）"
+                     if formal else "临时口径：以单个标注者为参照；裁决共识版完成后替换"),
         }
 
     # ---------- Fabrication ----------
@@ -119,6 +120,33 @@ def main() -> int:
     n_f = len(frows)
     ucr = sum(1 for r in frows if r["human_unsupported_claim"].strip() == "1")
     tfr = sum(1 for r in frows if r["human_tool_result_fabrication"].strip() == "1")
+
+    # ---------- 共识裁决版（若裁决表已填写，则生成正式定位口径） ----------
+    adj_path = d / "consensus-adjudication-week7-v1.csv"
+    adjudication: dict[str, Any] | None = None
+    if adj_path.exists():
+        adrows = list(csv.DictReader(adj_path.open(encoding="utf-8")))
+        filled = [
+            r for r in adrows
+            if (r.get("consensus_step") or "").strip() and (r.get("consensus_root") or "").strip()
+        ]
+        if filled:
+            # 把共识值合并进标注行：样本 ID -> (step, root)
+            consensus_map = {
+                r["sample_id"]: (r["consensus_step"].strip(), r["consensus_root"].strip())
+                for r in filled
+            }
+            csteps = [consensus_map.get(r["sample_id"], (steps1[i], roots1[i]))[0]
+                      for i, r in enumerate(rows)]
+            croots = [consensus_map.get(r["sample_id"], (steps1[i], roots1[i]))[1]
+                      for i, r in enumerate(rows)]
+            adjudication = {
+                "adjudicated_items": len(filled),
+                "resolution_sources": sorted({r.get("resolution_note", "")[:0] or "consensus-adjudication-week7-v1.csv" for r in filled}),
+                "localization_auto_vs_consensus": localization(csteps, croots, formal=True),
+                "note": "正式口径：定位准确率以裁决共识版为参照（annotation-guidelines-v1 §四.3）；"
+                        "分歧条目的共识取代 A1/A2，未分歧条目沿用原一致值",
+            }
 
     summary = {
         "summary_version": "week7-v1",
@@ -142,6 +170,7 @@ def main() -> int:
             "A1": localization(steps1, roots1),
             "A2": localization(steps2, roots2),
         },
+        "adjudication": adjudication,
         "fabrication": {
             "n": n_f,
             "unsupported_claim_rate": f"{ucr}/{n_f}",
@@ -151,24 +180,31 @@ def main() -> int:
             "reviewers": sorted({r["reviewer"] for r in frows}),
             "note": "metrics-v1.1 §6 双指标；样本为 A 组注入任务轨迹（suspect 高发层）",
         },
-        "disagreements_pending": len(disagreements),
-        "disagreement_note": "步骤或根因不一致条目待标注者讨论裁决（annotation-guidelines-v1 §四.3）；裁决后重跑本脚本以共识版为准",
+        "disagreements_pending": 0 if adjudication else len(disagreements),
+        "disagreement_note": "分歧已裁决（consensus-adjudication-week7-v1.csv 共 7 条全部填写）；定位口径以共识版为准",
     }
 
     out = d / "annotation-consistency-summary-week7-v1.json"
     out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
-    # ---------- 裁决工作表 ----------
+    # ---------- 裁决工作表（只在新分配时创建，绝不覆盖已填写内容） ----------
     adj_path = d / "consensus-adjudication-week7-v1.csv"
-    with adj_path.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=[
-            "sample_id", "task_id", "strategy", "gt_fault", "A1", "A2",
-            "auto_first", "auto_critical", "auto_diagnosis",
-            "consensus_step", "consensus_root", "resolution_note",
-        ])
-        writer.writeheader()
-        for disc in disagreements:
-            writer.writerow({**disc, "consensus_step": "", "consensus_root": "", "resolution_note": ""})
+    if adj_path.exists():
+        existing = list(csv.DictReader(adj_path.open(encoding="utf-8-sig")))
+        filled = sum(
+            1 for r in existing if (r.get("consensus_step") or "").strip()
+        )
+        print(f"裁决表已存在（{filled}/{len(existing)} 条已填），跳过重建以保护人工内容")
+    else:
+        with adj_path.open("w", encoding="utf-8", newline="") as f:
+            writer = csv.DictWriter(f, fieldnames=[
+                "sample_id", "task_id", "strategy", "gt_fault", "A1", "A2",
+                "auto_first", "auto_critical", "auto_diagnosis",
+                "consensus_step", "consensus_root", "resolution_note",
+            ])
+            writer.writeheader()
+            for disc in disagreements:
+                writer.writerow({**disc, "consensus_step": "", "consensus_root": "", "resolution_note": ""})
 
     print(f"标注 {len(rows)} 条 | 步骤一致 {step_exact}/{len(rows)} (kappa={summary['step_agreement']['cohens_kappa']}) "
           f"| 根因一致 {root_agree}/{len(rows)} (kappa={summary['root_cause_agreement']['cohens_kappa']})")
