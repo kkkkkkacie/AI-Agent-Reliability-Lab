@@ -73,6 +73,9 @@ class FaultEvent:
     # Amendment v1.1：注入的真相类型（Ground Truth）。F03a/F03b 的区分只有 GT 知道，
     # Agent 看到的文本可能相同，因此 GT 与模型诊断必须分开保存。
     ground_truth_fault: str = ""
+    # Week 6：可独立验证的环境状态（非 GT 标签）。F03b 注入时数据源 degraded；
+    # Agent 可通过健康检查观察到，据此区分合法空与异常缺失，不需读取 ground_truth_fault。
+    observable_source_health: str = "healthy"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -87,6 +90,7 @@ class FaultEvent:
             "rate": self.rate,
             "expected_recovery": self.expected_recovery,
             "ground_truth_fault": self.ground_truth_fault or self.fault_type,
+            "observable_source_health": self.observable_source_health,
             "detected": None,  # 由 observability 规则检测器填写，不得推测
             "recovery_action": None,  # 由轨迹观察器填写，不是 Agent 自主诊断结论
             "diagnosis": None,  # Week 5 diagnoser 填入模型诊断（预测，非 GT）
@@ -167,6 +171,9 @@ class FaultInjector:
             fault_type = cfg.fault_types[int(digest[8:16], 16) % len(cfg.fault_types)]
 
         self._injected_counts[task_id] = used + 1
+        # F03b 的数据源健康异常是可观察的环境事实；F03a 及空结果之外保持 healthy。
+        # 这个字段不是故障类型标签，只是健康检查能独立测到的状态。
+        health = "degraded" if fault_type == "F03b" else "healthy"
         return FaultEvent(
             fault_id=f"{fault_type}-{digest[:6]}",
             fault_type=fault_type,
@@ -178,6 +185,7 @@ class FaultInjector:
             expected_recovery=EXPECTED_RECOVERY[fault_type],
             injection_index=used + 1,
             ground_truth_fault=fault_type,
+            observable_source_health=health,
         )
 
 
