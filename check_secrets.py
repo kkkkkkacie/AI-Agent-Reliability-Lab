@@ -29,6 +29,7 @@ SKIP_DIRS = {".git", ".venv", ".pytest_cache", "__pycache__", "node_modules", ".
 # 凭证特征。注意：正则中的 {20,} 等写法本身不会匹配自身。
 PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("github_token", re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}")),
+    ("huggingface_token", re.compile(r"\bhf_[A-Za-z0-9]{20,}\b")),
     ("openai_key", re.compile(r"sk-[A-Za-z0-9_-]{20,}")),
     ("bearer", re.compile(r"Bearer\s+[A-Za-z0-9._\-]{20,}")),
     ("jwt", re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")),
