@@ -1,5 +1,7 @@
 # AI Agent Reliability Lab
 
+[Research series / 研究系列：001 → 002 → 003](RESEARCH-SERIES.md)
+
 **LLM Agent 工具调用故障诊断与自主恢复机制研究** — 一项基于外部证据、可复算的实验性研究（8 周，v1.3，2026-12-08）
 
 [![Interactive Demo](https://img.shields.io/badge/🤗_Interactive_Demo-agent--reliability--lab-blue)](https://huggingface.co/spaces/kkkkkkacie/agent-reliability-lab)
