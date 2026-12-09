@@ -1,8 +1,14 @@
 # AI Agent Reliability Lab
 
+Kacie Wong · Independent Researcher · AI Agent Reliability Lab
+
+The reference was produced through annotation and adjudication involving separate model instances, not human experts. The released aggregate reports exact match of 15% (3/20) and within-one-step agreement of 40% (8/20). This metadata correction did not independently recompute the 20 trajectories.
+
+标注与裁决参照来自不同模型实例参与的流程，并非人类专家共识。已发布汇总报告 Exact Match 15%（3/20）、Within-One-Step 40%（8/20）。此次元数据勘误未独立逐条复算这 20 条轨迹。
+
 [Research series / 研究系列：001 → 002 → 003](RESEARCH-SERIES.md)
 
-**LLM Agent 工具调用故障诊断与自主恢复机制研究** — 一项基于外部证据、可复算的实验性研究（8 周，v1.3，2026-12-08）
+**LLM Agent 工具调用故障诊断与自主恢复机制研究** — 一项基于外部证据、可复算的实验性研究（8 周，手稿 v1.4.1）
 
 [![Interactive Demo](https://img.shields.io/badge/🤗_Interactive_Demo-agent--reliability--lab-blue)](https://huggingface.co/spaces/kkkkkkacie/agent-reliability-lab)
 [![Tests](https://img.shields.io/badge/tests-73_passing-brightgreen)](#复现)
@@ -52,7 +58,7 @@ F03a 与 F03b 对 Agent 来说**文本完全相同**——都是"什么都没返
 ## 仓库结构
 
 ```
-├── paper/                       论文（中/英，v1.3 全本）
+├── paper/                       论文（中/英，手稿 v1.4.1）
 │   ├── research_paper_zh.md
 │   └── research_paper_en.md
 ├── dataset/                     可复核的任务级数据（脱敏）
@@ -122,9 +128,9 @@ Mock 实验**不需要任何密钥**，这是刻意的设计：评审者可以�
 ```bibtex
 @misc{ai_agent_reliability_lab_2026,
   title  = {Diagnosing and Recovering from Tool Failures in LLM Agents: An Evidence-Grounded Experimental Study},
-  author = {kkkkkkacie},
+  author = {Wong, Kacie},
   year   = {2026},
-  note   = {v1.3},
+  note   = {Manuscript v1.4.1},
   url    = {https://github.com/kkkkkkacie/AI-Agent-Reliability-Lab}
 }
 ```
@@ -135,3 +141,8 @@ Mock 实验**不需要任何密钥**，这是刻意的设计：评审者可以�
 - 数据、论文与文档（`dataset/` `paper/` `experiment/`）：[CC BY 4.0](LICENSE-DATA)
 
 数据来自本项目自建的模拟环境与自有模型调用，不含第三方受限数据。
+
+
+Kacie Wong led the research as a human independent researcher, provided methodological guidance and reviewed the interpretation of findings. The use of separate model instances for the recorded annotation process does not replace or negate that contribution. Research contact: wongkacie0@gmail.com.
+
+本研究由独立研究者 Kacie Wong 主导。她对研究方向和方法提出指导意见，并审查结果解释。定位标注由不同模型实例参与，这一说明不否定研究者本人的贡献，也不表示研究者逐条标注了 20 条轨迹。研究联系：wongkacie0@gmail.com。

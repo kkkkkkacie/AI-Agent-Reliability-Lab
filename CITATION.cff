@@ -3,10 +3,8 @@ title: "Diagnosing and Recovering from Tool Failures in LLM Agents: An Evidence-
 message: "If you use this code, data, or findings, please cite as below."
 type: software
 authors:
-  - alias: kkkkkkacie
-    name-particle: ""
-version: "1.4"
-date-released: 2026-12-09
+  - given-names: Kacie
+    family-names: Wong
 license: MIT
 repository-code: "https://github.com/kkkkkkacie/AI-Agent-Reliability-Lab"
 url: "https://huggingface.co/spaces/kkkkkkacie/agent-reliability-lab"
@@ -18,7 +16,9 @@ abstract: >-
   verifiable signals make a textually-identical empty-result fault pair
   diagnosable. Honest negative results are reported, including that adaptive
   recovery does not beat fixed retry on success rate, and that rule-based
-  critical-step localization scores 0% exact match against human consensus.
+  critical-step localization scores 15% exact match (3/20) and 40% within one step (8/20) against the adjudicated
+  model-annotator reference. These are released aggregates, not an independent
+  recomputation of the 20 trajectories.
 keywords:
   - LLM agents
   - fault injection

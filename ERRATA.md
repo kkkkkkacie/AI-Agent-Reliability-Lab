@@ -1,3 +1,15 @@
+# Study 001 · Manuscript correction v1.4.1 / 手稿勘误
+
+Kacie Wong · Independent Researcher · AI Agent Reliability Lab
+
+The reference was produced through annotation and adjudication involving separate model instances, not human experts. The released aggregate reports exact match of 15% (3/20) and within-one-step agreement of 40% (8/20). This metadata correction did not independently recompute the 20 trajectories.
+
+标注与裁决参照来自不同模型实例参与的流程，并非人类专家共识。已发布汇总报告 Exact Match 15%（3/20）、Within-One-Step 40%（8/20）。此次元数据勘误未独立逐条复算这 20 条轨迹。
+
+The historical notice below is reproduced verbatim. Its human-label terminology is superseded by this notice; historical field names are unchanged. 以下旧勘误原样保留，其中“人工”不构成标注者身份依据。
+
+---
+
 # ERRATA — 2026-12-09 关键步骤定位索引修正
 
 **影响版本：** ≤ v1.3（论文 v1.3、数据集首次发布版）
