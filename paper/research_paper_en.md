@@ -1,4 +1,4 @@
-> Version v1.3 · 2026-12-08 · Public release, see [DISCLOSURE.md](../DISCLOSURE.md) for the disclosure boundary
+> Version v1.4 · 2026-12-09 · Public release, see [DISCLOSURE.md](../DISCLOSURE.md) for the disclosure boundary; see [ERRATA.md](../ERRATA.md) for the 2026-12-09 localization-index correction
 > Chinese version: [research_paper_zh.md](research_paper_zh.md)
 
 # Diagnosing and Recovering from Tool Failures in LLM Agents: An Evidence-Grounded Experimental Study
@@ -11,7 +11,7 @@ Three main findings, each with explicit scope limits:
 
 1. **A mechanism finding in a constructed scenario (our strongest result):** under the study's fault construction, a "legitimate empty result" and an "abnormal missing data" event are textually indistinguishable to the agent; rule-based diagnosis fails to distinguish either subtype (F03a: 0/2; F03b: 0/2; 0/4 combined). When the environment exposes structured verifiable signals (e.g., data-source health), the two become diagnosable: structured rules 4/4 (simulated), real-LLM diagnosis 2/2 (online, single model). **This is a proof of concept with tiny samples—not a claim about diagnosis capability across fault types.**
 2. **Observed comparison of deterministic verification and LLM self-check (ablation, n=20):** the deterministic-verifier arm reaches 30% (6/20), the LLM-self-check ablation 25% (5/20), and the baseline 0% (0/20). All confidence intervals overlap, and the current sample is insufficient to determine whether the between-arm difference is stable. This does not establish that deterministic verification outperforms LLM self-check.
-3. **Critical-step localization remains unsolved (negative finding):** rule-based automatic localization achieves 0% Exact Match and 15% Within-One-Step against the human consensus reference; the two annotators themselves agree at κ=0.517 on steps. Localizing *the step that doomed a multi-step task* is far harder than noticing *a tool error*—this study quantifies that difficulty rather than solving it.
+3. **Critical-step localization remains unsolved (negative finding):** rule-based automatic localization achieves 15% Exact Match and 40% Within-One-Step against the human consensus reference; the two annotators themselves agree at κ=0.517 on steps. Localizing *the step that doomed a multi-step task* is far harder than noticing *a tool error*—this study quantifies that difficulty rather than solving it.
 
 We report negative results as such: the per-fault-type adaptive policy scores 10%, **below** fixed retry's 25%—H2 is not supported on the success-rate criterion. The distinction between "honest failure" and "fabricated success" is operationalized through a dual-metric fabrication audit (both 0/20; sample covers the simulated baseline arm only).
 
@@ -167,9 +167,10 @@ Counted per the §4.2 ledger-recovery rule (normally persisted records + tasks c
 
 - Inter-annotator agreement: steps Exact 65%, κ=0.517; root cause Exact 80%, κ=0.726.
 - All 7 disagreements adjudicated item-by-item (successful-run cross-checks; dissents retained).
-- **Rule-based automatic localization vs human consensus: Exact 0%, Within-One-Step 15%, root-cause match 5%.**
+- **Rule-based automatic localization vs human consensus: Exact 15% (3/20), Within-One-Step 40% (8/20), root-cause match 5%.**
+- v1.3 reported 0% / 15%; that figure came from an index-space error in the automatic locator (it emitted tool-call ordinals instead of trace record indices) and has been corrected, documented in [ERRATA.md](../ERRATA.md). Human annotation, κ, and the fabrication audit are unaffected.
 
-**Claimable:** localizing *the step that doomed a task* is far harder than *noticing a tool error*; rule localization (always pointing at the injection step) is systematically misaligned with the correct construct (the earliest intervenable mishandled step); even human step agreement is only moderate (κ=0.517), indicating intrinsic subjectivity. **Not claimable:** the root-cause localization problem is solved. This section is a negative result that sets a difficulty baseline for future work.
+**Claimable:** localizing *the step that doomed a task* is far harder than *noticing a tool error*; rule localization (always pointing at the injection step—in every faulted run, the first tool call) is systematically misaligned with the correct construct (the earliest intervenable mishandled step); the automatic method also has no abstention channel, assigning a step index even to the 9 trajectories judged to have no critical step; even human step agreement is only moderate (κ=0.517), indicating intrinsic subjectivity. **Not claimable:** the root-cause localization problem is solved. This section is a negative result that sets a difficulty baseline for future work.
 
 ### 5.5 Dual-metric fabrication audit (scoped sample)
 

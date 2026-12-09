@@ -121,6 +121,59 @@ def test_locate_critical_step() -> None:
     assert "不等于 GT" in result["note"]
 
 
+def test_locate_critical_step_uses_record_index() -> None:
+    """编号必须是 trace 记录下标，而不是压缩后的 tool_call 序号。
+
+    回归用例（2026-12-09）：旧实现用 enumerate(zip(steps, diagnoses))，
+    而 diagnoses 只覆盖 tool_call 步，导致首个 tool_call（记录下标 1）
+    被报成 0。上一条用例的三个 step 全是 tool_call，压缩列表与原列表等长，
+    因此覆盖不到这个错位——必须用 llm_response 与 tool_call 交替的形状。
+    """
+    steps = [
+        {"type": "llm_response"},   # 0 提出调用
+        {"type": "tool_call"},      # 1 注入故障，被诊断出异常
+        {"type": "llm_response"},   # 2 复述错误
+        {"type": "tool_call"},      # 3 重试，再次异常
+        {"type": "llm_response"},   # 4 终答
+    ]
+    diags = [
+        Diagnosis(True, "F01", 1, "F01", source="rule"),
+        Diagnosis(True, "F01", 3, "F01", source="rule"),
+    ]
+    result = locate_critical_step(steps, diags)
+    assert result["first_anomalous_step"] == 1
+    assert result["critical_failure_step"] == 1
+    assert result["downstream_failure_steps"] == [3]
+    assert result["root_cause_category"] == "F01"
+
+
+def test_locate_critical_step_anchors_by_failure_step() -> None:
+    """诊断自带 failure_step 时以它为准，不依赖调用方传入的顺序。"""
+    steps = [
+        {"type": "llm_response"},
+        {"type": "tool_call"},
+        {"type": "tool_call"},
+    ]
+    # 故意乱序传入
+    diags = [
+        Diagnosis(False, None, 2, "none", source="rule_fallback"),
+        Diagnosis(True, "F04", 1, "F04", source="rule"),
+    ]
+    result = locate_critical_step(steps, diags)
+    assert result["first_anomalous_step"] == 1
+    assert result["downstream_failure_steps"] == []
+
+
+def test_locate_critical_step_no_anomaly() -> None:
+    steps = [{"type": "llm_response"}, {"type": "tool_call"}, {"type": "llm_response"}]
+    diags = [Diagnosis(False, None, 1, "none", source="rule_fallback")]
+    result = locate_critical_step(steps, diags)
+    assert result["first_anomalous_step"] is None
+    assert result["critical_failure_step"] is None
+    assert result["downstream_failure_steps"] == []
+    assert result["root_cause_category"] is None
+
+
 def test_gt_not_exposed_to_agent_text() -> None:
     """F03a 与 F03b 的 Agent 可见文本一致，GT 分离在 event 中。"""
     inj_a = FaultInjector(FaultInjectionConfig(enabled=True, fault_types=("F03a",), rate=1.0))

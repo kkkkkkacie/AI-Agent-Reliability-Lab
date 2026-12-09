@@ -30,8 +30,8 @@
 | `diagnosis_correct` | int | 诊断结果与注入真值一致的调用数 |
 | `rule_evaluated_calls` | int | 规则检测器评估的调用数 |
 | `rule_flagged_calls` | int | 规则检测器标记为异常的调用数（仅作评估参照，不代表 Agent 自主诊断能力） |
-| `first_anomalous_step` | int | 首个异常步骤序号（规则口径） |
-| `critical_failure_step` | int | 关键失败步骤序号（规则口径） |
+| `first_anomalous_step` | int | 首个被诊断为异常的步骤，**`trace["steps"]` 记录下标**（0-based，与人工标注同源） |
+| `critical_failure_step` | int | 关键失败步骤，记录下标。**已知局限：当前规则实现无法区分「异常」与「关键步」，该列恒等于 `first_anomalous_step`，不应作为独立指标。**本数据集内故障恒定注入在首个工具调用，故两列恒为 1 |
 | `ans_unit` | str | 固定为 `task-run`，提醒统计单位 |
 
 **故障类型**：F01 超时｜F02 参数错误｜F03a 合法空结果｜F03b 异常缺失｜F04 格式错误｜F05 来源冲突｜F06 规格漂移
@@ -117,7 +117,7 @@ Live 的**完整任务级台账**，54 行 = 6 策略 × 3 重复 × 3 任务位
 | `step_agreement` | 步骤定位一致率与 Cohen's κ（0.5172） |
 | `root_cause_agreement` | 根因判断一致率与 κ（0.726） |
 | `localization_auto_vs_annotator` | 规则自动定位 vs 单个标注者（临时口径，已被裁决共识版取代） |
-| `adjudication` | **正式口径**：以 7 条分歧的裁决共识为参照的定位准确率（Exact 0%） |
+| `adjudication` | **正式口径**：以 7 条分歧的裁决共识为参照的定位准确率（v2：Exact 15%、Within-One 40%） |
 | `fabrication` | 捏造双指标：unsupported claim 0/20、tool-result fabrication 0/20（仅 mock 基线组） |
 
 ## 不在这里的东西

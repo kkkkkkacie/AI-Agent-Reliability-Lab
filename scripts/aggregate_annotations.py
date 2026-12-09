@@ -25,7 +25,13 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
+from typing import Any
+
+CODE_DIR = Path(__file__).resolve().parent.parent
+if str(CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR))
 
 
 def kappa(a: list[str], b: list[str]) -> float | None:
@@ -52,14 +58,88 @@ def pct(n: int, d: int) -> float | None:
     return round(n / d, 4) if d else None
 
 
+def detections_from_trace(trace: dict[str, Any]) -> dict[str, Any]:
+    """按 logger.py 的口径重建逐步诊断，再调用修复后的定位函数。
+
+    用途：`--auto-source traces` 时不依赖标注表里可能过期的 auto_* 列，
+    直接从轨迹重算，保证与 `src/diagnoser.py` 当前实现同源。
+    """
+    from src.diagnoser import locate_critical_step
+
+    steps = trace.get("steps") or []
+    tool_positions = [i for i, s in enumerate(steps) if s.get("type") == "tool_call"]
+    diagnoses: list[dict[str, Any]] = []
+    for i in tool_positions:
+        step = steps[i]
+        diag = step.get("diagnosis")
+        if diag is None:
+            label = step.get("rule_fault_label")
+            diag = {
+                "fault_detected": bool(label),
+                "fault_type": label,
+                "failure_step": i,
+                "root_cause_hypothesis": label or "none",
+                "evidence": [f"rule_label={label}"],
+                "source": "rule_fallback",
+            }
+        diagnoses.append(diag)
+    return locate_critical_step(steps, diagnoses)
+
+
+def load_traces(path: Path) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    if not path.exists():
+        return out
+    for line in path.open(encoding="utf-8", errors="ignore"):
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        eid = rec.get("experiment_id")
+        if eid:
+            out[eid] = rec
+    return out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="汇总人工标注一致性与 Fabrication")
     parser.add_argument("--dir", required=True, help="annotations 目录")
+    parser.add_argument("--auto-source", choices=("csv", "traces"), default="csv",
+                        help="自动定位值来源：csv=沿用标注表 auto_* 列（v1 口径）；"
+                             "traces=从轨迹按当前实现重算（修正索引错位后的 v2 口径）")
+    parser.add_argument("--traces", default=str(CODE_DIR / "logs" / "traces.jsonl"),
+                        help="--auto-source traces 时使用的轨迹文件")
+    parser.add_argument("--out-suffix", default="",
+                        help="输出文件名后缀，如 -v2；默认空表示沿用 v1 文件名")
     args = parser.parse_args()
     d = Path(args.dir)
 
     # ---------- 标注表 ----------
     rows = list(csv.DictReader((d / "annotation-batch-week7-v1.csv").open(encoding="utf-8")))
+
+    # ---------- 可选：从轨迹重算自动定位（v2 口径） ----------
+    trace_detections: dict[str, dict[str, Any]] = {}
+    auto_override: dict[str, tuple[str, str]] = {}
+    if args.auto_source == "traces":
+        traces = load_traces(Path(args.traces))
+        missing: list[str] = []
+        for r in rows:
+            eid = r["experiment_id"]
+            tr = traces.get(eid)
+            if tr is None:
+                missing.append(eid)
+                continue
+            det = detections_from_trace(tr)
+            trace_detections[eid] = det
+            auto_override[eid] = (
+                "none" if det["first_anomalous_step"] is None else str(det["first_anomalous_step"]),
+                "none" if det["critical_failure_step"] is None else str(det["critical_failure_step"]),
+            )
+        if missing:
+            raise SystemExit(f"以下 experiment_id 在 {args.traces} 中找不到轨迹：{missing}")
     steps1 = [r["human_critical_failure_step_A1"].strip() for r in rows]
     steps2 = [r["human_critical_failure_step_A2"].strip() for r in rows]
     roots1 = [r["human_root_cause_A1"].strip() for r in rows]
@@ -94,8 +174,12 @@ def main() -> int:
         n = len(rows)
         exact = wo1 = first_det = root_hit = 0
         for r, astep, aroot in zip(rows, ann_steps, ann_roots):
-            auto_c = str(r["auto_critical_candidate"])
-            auto_f = str(r["auto_first_anomalous_step"])
+            override = auto_override.get(r["experiment_id"])
+            if override:
+                auto_f, auto_c = override
+            else:
+                auto_c = str(r["auto_critical_candidate"])
+                auto_f = str(r["auto_first_anomalous_step"])
             auto_d = r["auto_diagnosis"]
             if auto_c == astep:
                 exact += 1
@@ -149,7 +233,10 @@ def main() -> int:
             }
 
     summary = {
-        "summary_version": "week7-v1",
+        "summary_version": f"week7{args.out_suffix or '-v1'}",
+        "auto_localization_source": (
+            "traces" if args.auto_source == "traces" else "annotation-batch-week7-v1.csv:auto_*"
+        ),
         "metrics_version": "metrics-v1.1",
         "annotators": annotators,
         "annotation_n": len(rows),
@@ -184,7 +271,7 @@ def main() -> int:
         "disagreement_note": "分歧已裁决（consensus-adjudication-week7-v1.csv 共 7 条全部填写）；定位口径以共识版为准",
     }
 
-    out = d / "annotation-consistency-summary-week7-v1.json"
+    out = d / f"annotation-consistency-summary-week7{args.out_suffix or '-v1'}.json"
     out.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # ---------- 裁决工作表（只在新分配时创建，绝不覆盖已填写内容） ----------

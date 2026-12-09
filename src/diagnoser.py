@@ -226,34 +226,52 @@ def locate_critical_step(
     critical_failure_step：首个「异常之后仍把无效结果继续传递」的步骤——
       即最早导致任务偏离的步骤，而非最终失败步。
     root_cause_category：首个异常的诊断类型（预测，不是 GT）。
+
+    **编号单位（v1.1 修正）：** 所有 `*_step` 字段均为 `trace["steps"]` 的**记录下标**，
+    与 `scripts/view_trace.py` 的显示编号、人工标注表 `human_critical_failure_step_*` 同源。
+    修正前本函数在压缩后的诊断列表上 enumerate，输出的是「tool_call 序号」，
+    与标注口径相差首个 tool_call 的位置（见 ERRATA.md / 2026-12-09）。
+
+    **已知局限：** `diagnoses` 只覆盖 tool_call 步，且当前实现无法区分「异常」与
+    「关键步」，因此 `critical_failure_step` 恒等于 `first_anomalous_step`；
+    该列不应被当作独立指标使用。
     """
     # 兼容 Diagnosis 对象与 to_dict() 后的字典（logger 传入的是后者）
     def _get(d: Any, key: str) -> Any:
         return d.get(key) if isinstance(d, dict) else getattr(d, key)
 
-    first_anomalous: int | None = None
-    critical: int | None = None
-    for idx, (_step, diag) in enumerate(zip(steps, diagnoses)):
-        detected = bool(_get(diag, "fault_detected"))
-        if detected and first_anomalous is None:
-            first_anomalous = idx
-        # 关键错误：异常步骤之后仍有后续异常/工具调用，最早异常即为潜在关键步。
-        if detected and first_anomalous is not None and idx > first_anomalous:
-            if critical is None:
-                critical = first_anomalous
+    tool_positions = [i for i, s in enumerate(steps) if s.get("type") == "tool_call"]
+
+    # 把每条诊断锚定到它自己的记录下标：优先用 Diagnosis.failure_step（构造时已写入），
+    # 不可用时按顺序回退到第 k 个 tool_call；两者都拿不到则丢弃该诊断。
+    anchored: list[tuple[int, Any]] = []
+    for k, diag in enumerate(diagnoses):
+        idx = _get(diag, "failure_step")
+        if not isinstance(idx, int) or not (0 <= idx < len(steps)) or steps[idx].get("type") != "tool_call":
+            idx = tool_positions[k] if k < len(tool_positions) else None
+        if idx is not None:
+            anchored.append((idx, diag))
+    anchored.sort(key=lambda pair: pair[0])
+
+    detected = [(i, d) for i, d in anchored if bool(_get(d, "fault_detected"))]
+    first_anomalous = detected[0][0] if detected else None
+    # 首个异常之后若仍有异常，说明异常未被纠正，最早异常即为潜在关键步；
+    # 当前实现无法进一步区分「异常」与「关键步」，故与 first_anomalous 相同（见 docstring 局限）。
+    critical = first_anomalous
+
     return {
         "first_anomalous_step": first_anomalous,
-        "critical_failure_step": critical if critical is not None else first_anomalous,
+        "critical_failure_step": critical,
         "downstream_failure_steps": [
-            idx for idx, d in enumerate(diagnoses)
-            if idx > (first_anomalous if first_anomalous is not None else -1)
-            and bool(_get(d, "fault_detected"))
+            i for i, _d in detected
+            if first_anomalous is not None and i > first_anomalous
         ],
         "root_cause_category": (
-            _get(diagnoses[first_anomalous], "fault_type") if first_anomalous is not None else None
+            _get(detected[0][1], "fault_type") if detected else None
         ),
         "supporting_evidence": (
-            _get(diagnoses[first_anomalous], "evidence") if first_anomalous is not None else []
+            _get(detected[0][1], "evidence") if detected else []
         ),
-        "note": "自动预测，须与人工标注（annotation-guidelines-v1.md）对照，不等于 GT",
+        "note": "自动预测，须与人工标注（annotation-guidelines-v1.md）对照，不等于 GT；"
+                "编号为 trace 记录下标",
     }

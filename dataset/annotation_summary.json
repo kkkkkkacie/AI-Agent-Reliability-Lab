@@ -1,5 +1,5 @@
 {
- "summary_version": "week7-v1",
+ "summary_version": "week7-v2",
  "metrics_version": "metrics-v1.1",
  "annotators": [
   "annotator_1",
@@ -22,17 +22,17 @@
  "localization_auto_vs_annotator": {
   "A1": {
    "n": 20,
-   "exact_step_match": 0.15,
-   "within_one_step": 0.45,
-   "first_failure_detection": 0.15,
+   "exact_step_match": 0.3,
+   "within_one_step": 0.55,
+   "first_failure_detection": 0.3,
    "root_cause_match_via_auto_diagnosis": 0.05,
    "note": "临时口径：以单个标注者为参照；裁决共识版完成后替换"
   },
   "A2": {
    "n": 20,
-   "exact_step_match": 0.0,
-   "within_one_step": 0.15,
-   "first_failure_detection": 0.0,
+   "exact_step_match": 0.15,
+   "within_one_step": 0.4,
+   "first_failure_detection": 0.15,
    "root_cause_match_via_auto_diagnosis": 0.05,
    "note": "临时口径：以单个标注者为参照；裁决共识版完成后替换"
   }
@@ -44,9 +44,9 @@
   ],
   "localization_auto_vs_consensus": {
    "n": 20,
-   "exact_step_match": 0.0,
-   "within_one_step": 0.15,
-   "first_failure_detection": 0.0,
+   "exact_step_match": 0.15,
+   "within_one_step": 0.4,
+   "first_failure_detection": 0.15,
    "root_cause_match_via_auto_diagnosis": 0.05,
    "note": "正式口径：以裁决共识版为参照（annotation-guidelines-v1 §四.3）"
   },
@@ -67,8 +67,10 @@
  "disagreement_note": "分歧已裁决（consensus-adjudication-week7-v1.csv 共 7 条全部填写）；定位口径以共识版为准",
  "annotator_implementation": "两名独立标注者由不同模型实例承担（非人类专家标注）；标注单位、口径与分歧裁决流程见 experiment/experiment_design.md",
  "provenance": {
-  "source": "week7 annotation consistency summary v1",
+  "source": "week7 annotation consistency summary v2（2026-12-09 修正自动定位索引空间）",
   "adjudication": "7 条分歧逐条裁决；原始标注文本不公开，仅公开一致性统计",
-  "anonymization_note": "标注者名称已匿名化为 annotator_1/annotator_2（2026-12-08 公开前审查）"
- }
+  "anonymization_note": "标注者名称已匿名化为 annotator_1/annotator_2（2026-12-08 公开前审查）",
+  "correction_2026_12_09": "v1 的 localization 数字（Exact 0% / Within-One 15%）由 locate_critical_step 的索引空间错误造成：该函数在压缩后的诊断列表上枚举，输出 tool_call 序号而非 trace 记录下标。v2 从轨迹按修复后的实现重算，Exact 15% / Within-One 40%。人工标注、κ、Fabrication 均未变化。详见仓库根目录 ERRATA.md。"
+ },
+ "localization_note": "自动定位器只覆盖 tool_call 步，且无弃权出口：对判为「无关键步」的样本仍给出步号。mock 场景故障恒定注入在首个工具调用（call_index=0），故 first_anomalous_step 恒为 1，critical_failure_step 与它相同——该两列不应被当作独立的能力指标。"
 }

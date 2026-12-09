@@ -5,8 +5,8 @@ type: software
 authors:
   - alias: kkkkkkacie
     name-particle: ""
-version: "1.3"
-date-released: 2026-12-08
+version: "1.4"
+date-released: 2026-12-09
 license: MIT
 repository-code: "https://github.com/kkkkkkacie/AI-Agent-Reliability-Lab"
 url: "https://huggingface.co/spaces/kkkkkkacie/agent-reliability-lab"
